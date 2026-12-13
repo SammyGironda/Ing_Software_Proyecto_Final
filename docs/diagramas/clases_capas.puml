@@ -1,0 +1,213 @@
+@startuml clases_capas
+' ============================================================
+' Sistema de Control de Asistencia (SCA)
+' Diagrama de clases — versión con estereotipos de capa (BCE)
+' Frontera -> Control -> Persistencia, con Entidades compartidas
+' ★ = módulo analizado con complejidad ciclomática de McCabe
+' ============================================================
+
+title Sistema de Control de Asistencia — Diagrama de clases (capas)
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #2F5597
+  ArrowColor #555555
+  StereotypeFontColor #2F5597
+}
+skinparam package {
+  BorderColor #888888
+}
+skinparam note {
+  BackgroundColor #FFF8DC
+  BorderColor #B8860B
+}
+hide empty members
+
+' ===================== FRONTERA =====================
+package "Frontera" {
+  class InterfazUsuario <<boundary>> {
+    + pantalla_estudiantes() : None
+    + pantalla_asistencia() : None
+    + pantalla_historial() : None
+  }
+}
+
+' ===================== CONTROL =====================
+package "Control" {
+  class ServicioEstudiantes <<control>> {
+    - repo_estudiantes : RepositorioEstudiantes
+    + registrar_estudiante(codigo: str, nombres: str, apellidos: str) : Estudiante
+    + listar_estudiantes() : list[Estudiante]
+    + buscar(codigo: str) : Optional[Estudiante]
+  }
+
+  class ServicioAsistencia <<control>> {
+    - repo_estudiantes : RepositorioEstudiantes
+    - repo_asistencias : RepositorioAsistencias
+    - horario : HorarioClase
+    - calculadora : CalculadoraAsistencia
+    + registrar_asistencia(codigo: str, fecha: date, hora_llegada: time, estado: EstadoAsistencia) : RegistroAsistencia
+    + consultar_historial(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
+    + obtener_porcentaje(codigo: str, desde: date = None, hasta: date = None) : ResultadoAsistencia
+  }
+
+  class CalculadoraAsistencia <<control>> {
+    + umbral_riesgo : float = 70.0
+    + peso_tardanza : float = 0.5
+    + max_faltas : int = 3
+    + calcular_porcentaje(registros: list[RegistroAsistencia]) : ResultadoAsistencia
+  }
+
+  class HorarioClase <<control>> {
+    + dias_clase : list[int] = [0, 2]  (lun, mié)
+    + hora_inicio : time = 08:00
+    + hora_fin : time = 10:00
+    + tolerancia_min : int = 10
+    + esta_dentro(fecha: date, hora: time) : bool
+    + es_tardanza(hora: time) : bool
+  }
+
+  class ValidadorEstudiante <<control>> {
+    + {static} validar_codigo(codigo: str) : None
+    + {static} validar_nombre(texto: str, campo: str) : None
+  }
+}
+
+' ===================== ENTIDAD =====================
+package "Entidad" {
+  class Estudiante <<entity>> {
+    + codigo : str
+    + nombres : str
+    + apellidos : str
+    + nombre_completo() : str
+  }
+
+  class RegistroAsistencia <<entity>> {
+    + id : int
+    + codigo_estudiante : str
+    + fecha : date
+    + hora_llegada : time
+    + estado : EstadoAsistencia
+  }
+
+  enum EstadoAsistencia {
+    PRESENTE
+    TARDANZA
+    AUSENTE
+    JUSTIFICADO
+  }
+
+  class ResultadoAsistencia <<entity>> {
+    + porcentaje : float
+    + condicion : CondicionAsistencia
+    + motivo : str
+    + presentes : int
+    + tardanzas : int
+    + justificados : int
+    + ausencias : int
+    + total : int
+  }
+
+  enum CondicionAsistencia {
+    REGULAR
+    NO_ALCANZA_MINIMO
+    SIN_REGISTROS
+  }
+}
+
+' ===================== PERSISTENCIA =====================
+package "Persistencia" {
+  class BaseDatos {
+    - ruta : str
+    + conectar() : Connection
+    + crear_esquema() : None
+  }
+
+  class RepositorioEstudiantes {
+    - bd : BaseDatos
+    + guardar(estudiante: Estudiante) : None
+    + buscar_por_codigo(codigo: str) : Optional[Estudiante]
+    + existe(codigo: str) : bool
+    + listar() : list[Estudiante]
+  }
+
+  class RepositorioAsistencias {
+    - bd : BaseDatos
+    + guardar(registro: RegistroAsistencia) : RegistroAsistencia
+    + existe(codigo: str, fecha: date) : bool
+    + listar_por_estudiante(codigo: str, desde: date, hasta: date) : list[RegistroAsistencia]
+  }
+}
+
+' ===================== EXCEPCIONES =====================
+package "Excepciones" {
+  class ErrorSCA <<exception>>
+  class DatosInvalidos <<exception>>
+  class EstudianteDuplicado <<exception>>
+  class EstudianteNoEncontrado <<exception>>
+  class FueraDeHorario <<exception>>
+  class AsistenciaDuplicada <<exception>>
+  class RangoFechasInvalido <<exception>>
+}
+
+ErrorSCA <|-- DatosInvalidos
+ErrorSCA <|-- EstudianteDuplicado
+ErrorSCA <|-- EstudianteNoEncontrado
+ErrorSCA <|-- FueraDeHorario
+ErrorSCA <|-- AsistenciaDuplicada
+ErrorSCA <|-- RangoFechasInvalido
+
+' ===================== RELACIONES =====================
+' Frontera -> Control
+InterfazUsuario --> "1" ServicioEstudiantes
+InterfazUsuario --> "1" ServicioAsistencia
+
+' Control -> Control
+ServicioEstudiantes ..> ValidadorEstudiante : <<use>>
+ServicioAsistencia --> "1" HorarioClase
+ServicioAsistencia --> "1" CalculadoraAsistencia
+
+' Control -> Persistencia
+ServicioEstudiantes --> "1" RepositorioEstudiantes
+ServicioAsistencia --> "1" RepositorioEstudiantes
+ServicioAsistencia --> "1" RepositorioAsistencias
+RepositorioEstudiantes --> "1" BaseDatos
+RepositorioAsistencias --> "1" BaseDatos
+
+' Entidades
+Estudiante "1" -- "0..*" RegistroAsistencia : registra >
+RegistroAsistencia --> "1" EstadoAsistencia
+ResultadoAsistencia --> "1" CondicionAsistencia
+CalculadoraAsistencia ..> RegistroAsistencia : <<use>>
+CalculadoraAsistencia ..> ResultadoAsistencia : <<create>>
+RepositorioEstudiantes ..> Estudiante : <<persist>>
+RepositorioAsistencias ..> RegistroAsistencia : <<persist>>
+
+' Errores de negocio
+ServicioEstudiantes ..> ErrorSCA : <<throws>>
+ServicioAsistencia ..> ErrorSCA : <<throws>>
+
+' Módulos de McCabe
+note right of ServicioAsistencia
+  ★ registrar_asistencia()
+  Módulo McCabe 1 · V(G) = 6
+  RF2.1–RF2.5 · RNF1.6
+end note
+
+note right of CalculadoraAsistencia
+  ★ calcular_porcentaje()
+  Módulo McCabe 2 · V(G) = 8
+  RF4.1–RF4.5
+end note
+
+note bottom of HorarioClase
+  Valores por defecto leídos de config.py:
+  días y horario de clase, tolerancia, umbral,
+  máximo de faltas, peso de tardanza
+  y formato del código
+end note
+
+@enduml

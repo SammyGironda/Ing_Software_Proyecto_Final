@@ -1,0 +1,60 @@
+@startuml casos_de_uso
+' ============================================================
+' Sistema de Control de Asistencia (SCA)
+' Diagrama de casos de uso
+' Trazabilidad: cada caso de uso indica los requerimientos que cubre
+' ============================================================
+
+title Sistema de Control de Asistencia — Diagrama de casos de uso
+
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam ArrowColor #2F5597
+skinparam actor {
+  BorderColor #2F5597
+  BackgroundColor #EEF4FB
+}
+skinparam usecase {
+  BackgroundColor #EEF4FB
+  BorderColor #2F5597
+}
+skinparam rectangle {
+  BorderColor #2F5597
+}
+
+actor "Administrador" as Admin
+actor "Docente" as Doc
+
+rectangle "Sistema de Control de Asistencia (SCA)" {
+
+  usecase "CU01\nRegistrar estudiante\n<size:10>RF1.1–RF1.4 · RNF1.1 · RNF1.5 · RNF2.1</size>" as CU01
+
+  usecase "CU02\nRegistrar asistencia\n<size:10>RF2.1–RF2.4 · RNF1.2–RNF1.5</size>" as CU02
+
+  usecase CU03 as "CU03
+Consultar historial
+<size:10>RF3.1–RF3.3 · RNF2.1</size>
+--
+puntos de extensión:
+Ver porcentaje"
+
+  usecase "CU04\nCalcular porcentaje\nde asistencia\n<size:10>RF4.1–RF4.5 · RNF2.1</size>" as CU04
+
+  usecase "CU05\nValidar horario de clase\n<size:10>RF2.5 · RNF1.6</size>" as CU05
+}
+
+' ---------- Actores ----------
+Admin --> CU01
+Admin --> CU03
+Doc --> CU02
+Doc --> CU03
+
+' ---------- Relaciones entre casos de uso ----------
+CU02 ..> CU05 : <<include>>
+CU04 ..> CU03 : <<extend>>\ncondición: el docente\npulsa “Calcular porcentaje”
+
+' ---------- Disponibilidad ----------
+note "RNF2 Disponibilidad: el sistema funciona en todo momento.\nSolo el registro de asistencia se limita a los días\nde clase, de 08:00 a 10:00 (CU05)." as N1
+
+@enduml

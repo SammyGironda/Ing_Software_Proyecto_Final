@@ -1,0 +1,179 @@
+@startuml clases_simple
+' ============================================================
+' Sistema de Control de Asistencia (SCA)
+' Diagrama de clases — versión simple (sin estereotipos ni paquetes)
+' ★ = módulo analizado con complejidad ciclomática de McCabe
+' ============================================================
+
+title Sistema de Control de Asistencia — Diagrama de clases
+
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #2F5597
+  ArrowColor #555555
+}
+skinparam note {
+  BackgroundColor #FFF8DC
+  BorderColor #B8860B
+}
+hide empty members
+
+class InterfazUsuario {
+  + pantalla_estudiantes() : None
+  + pantalla_asistencia() : None
+  + pantalla_historial() : None
+}
+
+class ServicioEstudiantes {
+  - repo_estudiantes : RepositorioEstudiantes
+  + registrar_estudiante(codigo: str, nombres: str, apellidos: str) : Estudiante
+  + listar_estudiantes() : list[Estudiante]
+  + buscar(codigo: str) : Optional[Estudiante]
+}
+
+class ServicioAsistencia {
+  - repo_estudiantes : RepositorioEstudiantes
+  - repo_asistencias : RepositorioAsistencias
+  - horario : HorarioClase
+  - calculadora : CalculadoraAsistencia
+  + registrar_asistencia(codigo: str, fecha: date, hora_llegada: time, estado: EstadoAsistencia) : RegistroAsistencia
+  + consultar_historial(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
+  + obtener_porcentaje(codigo: str, desde: date = None, hasta: date = None) : ResultadoAsistencia
+}
+
+class CalculadoraAsistencia {
+  + umbral_riesgo : float = 70.0
+  + peso_tardanza : float = 0.5
+  + max_faltas : int = 3
+  + calcular_porcentaje(registros: list[RegistroAsistencia]) : ResultadoAsistencia
+}
+
+class HorarioClase {
+  + dias_clase : list[int] = [0, 2]  (lun, mié)
+  + hora_inicio : time = 08:00
+  + hora_fin : time = 10:00
+  + tolerancia_min : int = 10
+  + esta_dentro(fecha: date, hora: time) : bool
+  + es_tardanza(hora: time) : bool
+}
+
+class ValidadorEstudiante {
+  + {static} validar_codigo(codigo: str) : None
+  + {static} validar_nombre(texto: str, campo: str) : None
+}
+
+class Estudiante {
+  + codigo : str
+  + nombres : str
+  + apellidos : str
+  + nombre_completo() : str
+}
+
+class RegistroAsistencia {
+  + id : int
+  + codigo_estudiante : str
+  + fecha : date
+  + hora_llegada : time
+  + estado : EstadoAsistencia
+}
+
+enum EstadoAsistencia {
+  PRESENTE
+  TARDANZA
+  AUSENTE
+  JUSTIFICADO
+}
+
+class ResultadoAsistencia {
+  + porcentaje : float
+  + condicion : CondicionAsistencia
+  + motivo : str
+  + presentes : int
+  + tardanzas : int
+  + justificados : int
+  + ausencias : int
+  + total : int
+}
+
+enum CondicionAsistencia {
+  REGULAR
+  NO_ALCANZA_MINIMO
+  SIN_REGISTROS
+}
+
+class BaseDatos {
+  - ruta : str
+  + conectar() : Connection
+  + crear_esquema() : None
+}
+
+class RepositorioEstudiantes {
+  - bd : BaseDatos
+  + guardar(estudiante: Estudiante) : None
+  + buscar_por_codigo(codigo: str) : Optional[Estudiante]
+  + existe(codigo: str) : bool
+  + listar() : list[Estudiante]
+}
+
+class RepositorioAsistencias {
+  - bd : BaseDatos
+  + guardar(registro: RegistroAsistencia) : RegistroAsistencia
+  + existe(codigo: str, fecha: date) : bool
+  + listar_por_estudiante(codigo: str, desde: date, hasta: date) : list[RegistroAsistencia]
+}
+
+class ErrorSCA
+class DatosInvalidos
+class EstudianteDuplicado
+class EstudianteNoEncontrado
+class FueraDeHorario
+class AsistenciaDuplicada
+class RangoFechasInvalido
+
+' ---------- Herencia ----------
+ErrorSCA <|-- DatosInvalidos
+ErrorSCA <|-- EstudianteDuplicado
+ErrorSCA <|-- EstudianteNoEncontrado
+ErrorSCA <|-- FueraDeHorario
+ErrorSCA <|-- AsistenciaDuplicada
+ErrorSCA <|-- RangoFechasInvalido
+
+' ---------- Asociaciones ----------
+InterfazUsuario --> "1" ServicioEstudiantes
+InterfazUsuario --> "1" ServicioAsistencia
+ServicioEstudiantes --> "1" RepositorioEstudiantes
+ServicioAsistencia --> "1" RepositorioEstudiantes
+ServicioAsistencia --> "1" RepositorioAsistencias
+ServicioAsistencia --> "1" HorarioClase
+ServicioAsistencia --> "1" CalculadoraAsistencia
+RepositorioEstudiantes --> "1" BaseDatos
+RepositorioAsistencias --> "1" BaseDatos
+Estudiante "1" -- "0..*" RegistroAsistencia : registra >
+RegistroAsistencia --> "1" EstadoAsistencia
+ResultadoAsistencia --> "1" CondicionAsistencia
+
+' ---------- Dependencias ----------
+ServicioEstudiantes ..> ValidadorEstudiante : usa
+CalculadoraAsistencia ..> RegistroAsistencia : usa
+CalculadoraAsistencia ..> ResultadoAsistencia : crea
+ServicioEstudiantes ..> ErrorSCA : lanza
+ServicioAsistencia ..> ErrorSCA : lanza
+
+' ---------- Notas ----------
+note right of ServicioAsistencia
+  ★ registrar_asistencia()
+  Módulo McCabe 1 · V(G) = 6
+end note
+
+note right of CalculadoraAsistencia
+  ★ calcular_porcentaje()
+  Módulo McCabe 2 · V(G) = 8
+end note
+
+note bottom of HorarioClase
+  Valores por defecto leídos de config.py
+end note
+
+@enduml
