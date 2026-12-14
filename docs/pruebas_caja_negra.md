@@ -3,7 +3,8 @@
 Las pruebas de caja negra se diseñan **sin mirar el código**, solo a partir de los criterios de
 aceptación de las secciones 3 (RF) y 4 (RNF) de `docs/requerimientos.md`. Están implementadas en
 `tests/test_caja_negra.py`, una función por fila, con el ID en el nombre
-(por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`).
+(por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`). CN51 y CN52 se ejecutan sobre la
+pantalla real (`app.py`) y están en `tests/test_interfaz.py`.
 
 ## Técnicas
 
@@ -83,9 +84,14 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN48 | RNF2.1 | PE | Domingo 20/12 a las 23:00 | Registrar un estudiante, consultar el historial y calcular el porcentaje funcionan; solo registrar asistencia da `FueraDeHorario` |
 | CN49 | RNF2.2 | PE | Red bloqueada: cualquier conexión de red falla | Se crea la base, se registran estudiante y asistencia, y se calcula el porcentaje |
 | CN50 | RNF2.3 | PE | Ruta `data/asistencia.db` que no existe (carpeta temporal) | Se crean la carpeta, el archivo y las tablas, y se puede registrar un estudiante |
+| CN51 | RF3.3 | PE | Interfaz, pestaña Historial: estudiante "1234567" sin registros | Se muestra el aviso "Sin registros en el período" |
+| CN52 | RF1.2 | VL | Interfaz, pestaña Estudiantes: código "12345" (5 dígitos), nombres y apellidos válidos | Se muestra un error que empieza por "Código", ninguna confirmación, y no se guarda nada |
 
-(*) RF3.3: el texto "Sin registros en el período" lo muestra la interfaz (`pantalla_historial()`, fase 4).
-Aquí se verifica que el servicio devuelve una lista vacía sin error.
+(*) RF3.3: el texto "Sin registros en el período" lo muestra la interfaz (`pantalla_historial()`).
+CN35 verifica que el servicio devuelve una lista vacía sin error; CN51 verifica el texto en la pantalla.
+
+CN51 y CN52 usan `streamlit.testing.v1.AppTest`, que ejecuta `app.py` sin navegador, sobre una base
+temporal: la prueba reemplaza `config.RUTA_BD` solo mientras dura, así nunca se toca `data/asistencia.db`.
 
 (**) RNF1.4: el CHECK de la base, que rechaza un estado inválido insertado con SQL directo, ya se prueba en
 `tests/test_persistencia.py::test_RNF1_4_estado_invalido_falla`.
@@ -95,7 +101,7 @@ Aquí se verifica que el servicio devuelve una lista vacía sin error.
 | Requerimiento | Casos |
 | --- | --- |
 | RF1.1 | CN01 |
-| RF1.2 | CN02–CN14 |
+| RF1.2 | CN02–CN14, CN52 |
 | RF1.3 | CN15 |
 | RF1.4 | CN16 |
 | RF2.1 | CN17–CN19 |
@@ -105,7 +111,7 @@ Aquí se verifica que el servicio devuelve una lista vacía sin error.
 | RF2.5 | CN25–CN30 |
 | RF3.1 | CN31 |
 | RF3.2 | CN32–CN34 |
-| RF3.3 | CN35 |
+| RF3.3 | CN35, CN51 |
 | RF4.1 | CN36–CN38 |
 | RF4.2 | CN39 |
 | RF4.3 | CN40, CN41 |

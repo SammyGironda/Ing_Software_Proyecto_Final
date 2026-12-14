@@ -1,0 +1,380 @@
+"""Capa de frontera: interfaz de usuario del SCA en Streamlit.
+
+Clase: InterfazUsuario (ver docs/diagramas/clases_capas.puml, paquete "Frontera").
+Tres pestañas: Estudiantes (CU01), Asistencia (CU02) e Historial (CU03, con el botón
+"Calcular porcentaje" de CU04).
+
+Este es el ÚNICO archivo que lee el reloj (datetime.now()): la lógica de sca/ recibe
+siempre la fecha y la hora como parámetros.
+
+Ejecutar con:  streamlit run app.py
+"""
+
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from typing import Optional
+
+import streamlit as st
+
+import config
+from sca.calculadora import CalculadoraAsistencia
+from sca.excepciones import ErrorSCA
+from sca.horario import HorarioClase
+from sca.modelo import CondicionAsistencia, EstadoAsistencia, ResultadoAsistencia
+from sca.persistencia import BaseDatos, RepositorioAsistencias, RepositorioEstudiantes
+from sca.servicios import ServicioAsistencia, ServicioEstudiantes
+
+# Texto exacto del criterio de aceptación de RF3.3.
+MENSAJE_SIN_REGISTROS = "Sin registros en el período"
+
+# Nombres de los días para mostrar, según date.weekday() (0 = lunes ... 6 = domingo).
+# Es un dato del calendario, no un parámetro configurable.
+_DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+
+# Los nombres de config.py van sin tilde; esto solo los muestra bien escritos.
+_CON_TILDE = {"miercoles": "miércoles", "sabado": "sábado"}
+
+# Estados que puede elegir el docente. TARDANZA no está: la asigna el sistema (RF2.2).
+_ESTADOS_ELEGIBLES = [
+    EstadoAsistencia.PRESENTE,
+    EstadoAsistencia.AUSENTE,
+    EstadoAsistencia.JUSTIFICADO,
+]
+
+# Color de cada condición al mostrar el resultado del porcentaje.
+_COLOR_CONDICION = {
+    CondicionAsistencia.REGULAR: "green",
+    CondicionAsistencia.NO_ALCANZA_MINIMO: "red",
+    CondicionAsistencia.SIN_REGISTROS: "gray",
+}
+
+
+def _ahora() -> datetime:
+    """Fecha y hora actuales, al minuto. Único punto del sistema que lee el reloj."""
+    return datetime.now().replace(second=0, microsecond=0)
+
+
+def _texto_dias(nombres: list[str]) -> str:
+    """Convierte ["lunes", "miercoles"] en "lunes y miércoles" para mostrar."""
+    dias = [_CON_TILDE.get(nombre, nombre) for nombre in nombres]
+    if len(dias) == 1:
+        return dias[0]
+    return ", ".join(dias[:-1]) + " y " + dias[-1]
+
+
+def _texto_hora(hora: time) -> str:
+    """Hora como "08:00"."""
+    return hora.strftime("%H:%M")
+
+
+def _texto_estado(estado: EstadoAsistencia) -> str:
+    """Estado como "Presente", "Tardanza"..."""
+    return estado.value.capitalize()
+
+
+def _texto_porcentaje(valor: float) -> str:
+    """Porcentaje con coma decimal: 73.33 -> "73,33 %"."""
+    return f"{valor:.2f} %".replace(".", ",")
+
+
+class InterfazUsuario:
+    """Pantallas de Streamlit del SCA. Solo muestra datos y llama a los servicios.
+
+    Los errores de negocio (ErrorSCA) se muestran con st.error y las confirmaciones
+    con st.success. Ninguna pantalla, salvo el registro de asistencia (que lo valida
+    en el servicio), tiene restricción de horario (RNF2.1).
+
+    Cubre: RF1.1-RF1.4, RF2.1-RF2.5, RF3.1-RF3.3, RF4.1-RF4.5, RNF2.1
+    """
+
+    def __init__(
+        self,
+        servicio_estudiantes: ServicioEstudiantes,
+        servicio_asistencia: ServicioAsistencia,
+    ):
+        self._servicio_estudiantes = servicio_estudiantes
+        self._servicio_asistencia = servicio_asistencia
+
+    # ------------------------------------------------------------------ CU01
+    def pantalla_estudiantes(self) -> None:
+        """Formulario para registrar un estudiante y lista de los registrados (CU01).
+
+        Cubre: RF1.1, RF1.2, RF1.3, RF1.4, RNF2.1
+        """
+        st.subheader("Registrar estudiante")
+        with st.form("form_estudiante"):
+            codigo = st.text_input(
+                "Código",
+                key="est_codigo",
+                help=(
+                    f"Solo dígitos, de {config.CODIGO_MIN_DIGITOS} "
+                    f"a {config.CODIGO_MAX_DIGITOS} caracteres"
+                ),
+            )
+            nombres = st.text_input(
+                "Nombres",
+                key="est_nombres",
+                help=f"Letras y espacios, de {config.NOMBRE_MIN} a {config.NOMBRE_MAX} caracteres",
+            )
+            apellidos = st.text_input(
+                "Apellidos",
+                key="est_apellidos",
+                help=f"Letras y espacios, de {config.NOMBRE_MIN} a {config.NOMBRE_MAX} caracteres",
+            )
+            enviado = st.form_submit_button("Registrar", key="btn_registrar_estudiante")
+
+        if enviado:
+            try:
+                estudiante = self._servicio_estudiantes.registrar_estudiante(
+                    codigo, nombres, apellidos
+                )
+            except ErrorSCA as error:
+                st.error(error.mensaje)
+            else:
+                st.success(
+                    f"Estudiante registrado: {estudiante.codigo} — {estudiante.nombre_completo()}"
+                )
+
+        st.subheader("Estudiantes registrados")
+        estudiantes = self._servicio_estudiantes.listar_estudiantes()
+        if not estudiantes:
+            st.info("Aún no hay estudiantes registrados.")
+            return
+        st.caption(f"{len(estudiantes)} estudiante(s), ordenados por apellido.")
+        st.dataframe(
+            [
+                {"Código": e.codigo, "Apellidos": e.apellidos, "Nombres": e.nombres}
+                for e in estudiantes
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+
+    # ------------------------------------------------------------------ CU02
+    def pantalla_asistencia(self) -> None:
+        """Formulario para registrar la asistencia de un estudiante (CU02, incluye CU05).
+
+        Fecha y hora de llegada empiezan en "ahora" pero se pueden cambiar (para la demostración).
+        El servicio valida que el estudiante exista, el horario de clase y el duplicado.
+
+        Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RNF1.6
+        """
+        st.subheader("Registrar asistencia")
+        st.caption(
+            f"Horario de clase: {_texto_dias(config.DIAS_CLASE)}, de "
+            f"{_texto_hora(config.HORA_INICIO_CLASE)} a {_texto_hora(config.HORA_FIN_CLASE)} "
+            f"(ambas incluidas). Un Presente que llega después de "
+            f"{config.TOLERANCIA_MINUTOS} minutos de tolerancia se guarda como Tardanza."
+        )
+
+        codigo = self._selector_estudiante("asis_estudiante")
+        if codigo is None:
+            return
+
+        # Valores por defecto = ahora. Se guardan una sola vez en la sesión para que
+        # no se reinicien cada vez que Streamlit vuelve a ejecutar el script.
+        if "asis_fecha" not in st.session_state:
+            _poner_fecha_hora_actual()
+        st.button(
+            "Usar fecha y hora actual",
+            key="btn_ahora",
+            on_click=_poner_fecha_hora_actual,
+        )
+
+        with st.form("form_asistencia"):
+            columna_fecha, columna_hora = st.columns(2)
+            fecha = columna_fecha.date_input("Fecha", key="asis_fecha", format="DD/MM/YYYY")
+            hora_llegada = columna_hora.time_input(
+                "Hora de llegada", key="asis_hora", step=timedelta(minutes=1)
+            )
+            estado = st.selectbox(
+                "Estado",
+                _ESTADOS_ELEGIBLES,
+                format_func=_texto_estado,
+                key="asis_estado",
+            )
+            enviado = st.form_submit_button("Registrar asistencia", key="btn_registrar_asistencia")
+
+        if not enviado:
+            return
+        try:
+            registro = self._servicio_asistencia.registrar_asistencia(
+                codigo, fecha, hora_llegada, estado
+            )
+        except ErrorSCA as error:
+            st.error(error.mensaje)
+            return
+        st.success(
+            f"Asistencia registrada: {registro.fecha.strftime('%d/%m/%Y')} a las "
+            f"{_texto_hora(registro.hora_llegada)} — estado final: "
+            f"**{_texto_estado(registro.estado)}**"
+        )
+        if registro.estado != estado:
+            st.info(
+                f"Llegó después de los {config.TOLERANCIA_MINUTOS} minutos de tolerancia: "
+                "el sistema lo registró como Tardanza (RF2.2)."
+            )
+
+    # ------------------------------------------------------------ CU03 + CU04
+    def pantalla_historial(self) -> None:
+        """Historial de un estudiante con filtro opcional por fechas (CU03) y,
+        con el botón "Calcular porcentaje", su porcentaje de asistencia (CU04).
+
+        Cubre: RF3.1, RF3.2, RF3.3, RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RNF2.1
+        """
+        st.subheader("Consultar historial")
+        codigo = self._selector_estudiante("hist_estudiante")
+        if codigo is None:
+            return
+
+        desde: Optional[date] = None
+        hasta: Optional[date] = None
+        if st.checkbox("Filtrar por rango de fechas", key="hist_filtrar"):
+            if "hist_desde" not in st.session_state:
+                hoy = _ahora().date()
+                st.session_state["hist_desde"] = hoy - timedelta(days=30)
+                st.session_state["hist_hasta"] = hoy
+            columna_desde, columna_hasta = st.columns(2)
+            desde = columna_desde.date_input("Desde", key="hist_desde", format="DD/MM/YYYY")
+            hasta = columna_hasta.date_input("Hasta", key="hist_hasta", format="DD/MM/YYYY")
+
+        try:
+            registros = self._servicio_asistencia.consultar_historial(codigo, desde, hasta)
+        except ErrorSCA as error:
+            st.error(error.mensaje)
+            return
+
+        if not registros:
+            st.info(MENSAJE_SIN_REGISTROS)
+        else:
+            st.caption(f"{len(registros)} registro(s), del más reciente al más antiguo.")
+            st.dataframe(
+                [
+                    {
+                        "Fecha": r.fecha.strftime("%d/%m/%Y"),
+                        "Día": _DIAS_SEMANA[r.fecha.weekday()],
+                        "Hora de llegada": _texto_hora(r.hora_llegada),
+                        "Estado": _texto_estado(r.estado),
+                    }
+                    for r in registros
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+
+        # Punto de extensión "Ver porcentaje" -> CU04
+        if st.button("Calcular porcentaje", key="btn_calcular", type="primary"):
+            resultado = self._servicio_asistencia.obtener_porcentaje(codigo, desde, hasta)
+            self._mostrar_resultado(resultado)
+
+    # -------------------------------------------------------------- ayudantes
+    def _selector_estudiante(self, clave: str) -> Optional[str]:
+        """Lista desplegable de estudiantes; devuelve el código elegido o None si no hay ninguno."""
+        estudiantes = self._servicio_estudiantes.listar_estudiantes()
+        if not estudiantes:
+            st.info("Primero registre al menos un estudiante en la pestaña Estudiantes.")
+            return None
+        etiquetas = {e.codigo: f"{e.codigo} — {e.apellidos}, {e.nombres}" for e in estudiantes}
+        return st.selectbox(
+            "Estudiante",
+            list(etiquetas),
+            format_func=etiquetas.get,
+            key=clave,
+        )
+
+    def _mostrar_resultado(self, resultado: ResultadoAsistencia) -> None:
+        """Muestra porcentaje, condición con color, motivo y desglose por estado (RF4.4)."""
+        color = _COLOR_CONDICION[resultado.condicion]
+        columna_porcentaje, columna_condicion = st.columns([1, 2])
+        columna_porcentaje.metric("Porcentaje de asistencia", _texto_porcentaje(resultado.porcentaje))
+        columna_condicion.markdown(
+            f"**Condición:** :{color}-background[**{resultado.condicion.value}**]  \n"
+            f"**Motivo:** {resultado.motivo}"
+        )
+        st.markdown("**Desglose por estado**")
+        presentes, tardanzas, justificados, ausencias, total = st.columns(5)
+        presentes.metric("Presentes", resultado.presentes)
+        tardanzas.metric("Tardanzas", resultado.tardanzas)
+        justificados.metric("Justificados", resultado.justificados)
+        ausencias.metric("Ausencias", resultado.ausencias)
+        total.metric("Total", resultado.total)
+        st.caption(
+            f"Fórmula: (Presentes + {config.PESO_JUSTIFICADA} × Justificados + "
+            f"{config.PESO_TARDANZA} × Tardanzas) ÷ Total × 100. "
+            f"Mínimo {_texto_porcentaje(config.UMBRAL_MINIMO)} y como máximo "
+            f"{config.MAX_FALTAS} ausencias."
+        )
+
+
+def _poner_fecha_hora_actual() -> None:
+    """Pone la fecha y la hora actuales en el formulario de asistencia."""
+    ahora = _ahora()
+    st.session_state["asis_fecha"] = ahora.date()
+    st.session_state["asis_hora"] = ahora.time()
+
+
+@st.cache_resource
+def _crear_servicios(ruta_bd: str) -> tuple[ServicioEstudiantes, ServicioAsistencia]:
+    """Arma las capas una sola vez por ruta (inyección de dependencias).
+
+    Si el archivo de la base no existe, BaseDatos lo crea con su esquema (RNF2.3).
+    HorarioClase y CalculadoraAsistencia toman sus valores por defecto de config.py.
+    """
+    bd = BaseDatos(ruta_bd)
+    repo_estudiantes = RepositorioEstudiantes(bd)
+    repo_asistencias = RepositorioAsistencias(bd)
+    servicio_estudiantes = ServicioEstudiantes(repo_estudiantes)
+    servicio_asistencia = ServicioAsistencia(
+        repo_estudiantes, repo_asistencias, HorarioClase(), CalculadoraAsistencia()
+    )
+    return servicio_estudiantes, servicio_asistencia
+
+
+def _barra_lateral() -> None:
+    """Parámetros vigentes (leídos de config.py) y hora del sistema, solo informativos."""
+    academico = config.HORARIO_ACADEMICO
+    with st.sidebar:
+        st.header("Parámetros")
+        st.caption("Se cambian en config.py")
+        st.markdown(
+            f"- **Días de clase:** {_texto_dias(config.DIAS_CLASE)}\n"
+            f"- **Horario de clase:** {_texto_hora(config.HORA_INICIO_CLASE)} a "
+            f"{_texto_hora(config.HORA_FIN_CLASE)}\n"
+            f"- **Tolerancia:** {config.TOLERANCIA_MINUTOS} min\n"
+            f"- **Asistencia mínima:** {_texto_porcentaje(config.UMBRAL_MINIMO)}\n"
+            f"- **Máximo de faltas:** {config.MAX_FALTAS}\n"
+            f"- **Peso tardanza / justificada:** {config.PESO_TARDANZA} / {config.PESO_JUSTIFICADA}"
+        )
+        st.divider()
+        st.markdown(f"**Hora del sistema:** {_ahora().strftime('%d/%m/%Y %H:%M')}")
+        st.caption(
+            f"Disponible como mínimo de {_texto_dias(academico['dias'])}, de "
+            f"{_texto_hora(academico['hora_inicio'])} a {_texto_hora(academico['hora_fin'])} "
+            "(RNF2.1). Fuera de ese horario todo sigue funcionando; solo el registro de "
+            "asistencia se limita al horario de clase."
+        )
+
+
+def main() -> None:
+    """Punto de entrada: arma la interfaz y dibuja las tres pestañas."""
+    st.set_page_config(page_title="Control de Asistencia", layout="wide")
+    st.title("Sistema de Control de Asistencia")
+
+    # La ruta se lee de config.py en cada ejecución (relativa a la carpeta del proyecto).
+    ruta_bd = str(Path(__file__).resolve().parent / config.RUTA_BD)
+    interfaz = InterfazUsuario(*_crear_servicios(ruta_bd))
+
+    _barra_lateral()
+    pestana_estudiantes, pestana_asistencia, pestana_historial = st.tabs(
+        ["Estudiantes", "Asistencia", "Historial"]
+    )
+    with pestana_estudiantes:
+        interfaz.pantalla_estudiantes()
+    with pestana_asistencia:
+        interfaz.pantalla_asistencia()
+    with pestana_historial:
+        interfaz.pantalla_historial()
+
+
+if __name__ == "__main__":
+    main()
