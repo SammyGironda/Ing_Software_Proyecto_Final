@@ -35,6 +35,7 @@ package "Frontera" {
     + pantalla_historial() : None
     - _selector_estudiante(clave: str) : Optional[str]
     - _mostrar_resultado(resultado: ResultadoAsistencia) : None
+    - _mostrar_clases(clases: list[date], registros: list[RegistroAsistencia]) : None
   }
 }
 
@@ -56,6 +57,7 @@ package "Control" {
     + justificar_falta(codigo: str, fecha: date, motivo: str, hoy: date) : RegistroAsistencia
     + consultar_historial(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
     + obtener_porcentaje(codigo: str, desde: date = None, hasta: date = None) : ResultadoAsistencia
+    + listar_clases(desde: date = None, hasta: date = None) : list[date]
   }
 
   class CalculadoraAsistencia <<control>> {
@@ -63,7 +65,7 @@ package "Control" {
     + peso_tardanza : float = 0.5
     + peso_justificada : float = 1.0
     + max_faltas : int = 3
-    + calcular_porcentaje(registros: list[RegistroAsistencia]) : ResultadoAsistencia
+    + calcular_porcentaje(registros: list[RegistroAsistencia], total_clases: int) : ResultadoAsistencia
   }
 
   class HorarioClase <<control>> {
@@ -117,6 +119,7 @@ package "Entidad" {
     + justificados : int
     + ausencias : int
     + total : int
+    + sin_registro : int
   }
 
   enum CondicionAsistencia {
@@ -145,11 +148,12 @@ package "Persistencia" {
 
   class RepositorioAsistencias {
     - bd : BaseDatos
-    + guardar(registro: RegistroAsistencia) : RegistroAsistencia
+    + guardar(registro: RegistroAsistencia, anotar_clase: bool = False) : RegistroAsistencia
     + existe(codigo: str, fecha: date) : bool
     + buscar_por_fecha(codigo: str, fecha: date) : Optional[RegistroAsistencia]
     + actualizar_estado(registro: RegistroAsistencia, estado: EstadoAsistencia, motivo: str) : RegistroAsistencia
     + listar_por_estudiante(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
+    + listar_clases(desde: date = None, hasta: date = None) : list[date]
   }
 }
 
@@ -213,18 +217,24 @@ note right of ServicioAsistencia
   ★ registrar_asistencia()
   Módulo McCabe 1 · V(G) = 6
   RF2.1–RF2.5 · RNF1.6
+  Al guardar anota la fecha en la lista
+  de clases pasadas (RF4.6)
   --
   justificar_falta() (CU06 · RF2.7)
   también da V(G) = 6, pero NO es módulo ★.
   No valida el horario de clase (RF2.5 no aplica:
   justificar es un trámite administrativo) y
-  recibe la fecha de hoy como parámetro
+  recibe la fecha de hoy como parámetro.
+  Justificar NO anota una clase (RF4.6)
 end note
 
 note right of CalculadoraAsistencia
   ★ calcular_porcentaje()
   Módulo McCabe 2 · V(G) = 8
-  RF4.1–RF4.5
+  RF4.1–RF4.6
+  Divide entre total_clases (las clases pasadas
+  del período); las clases sin registro del
+  estudiante cuentan como ausencia
   Valores por defecto leídos de config.py:
   umbral mínimo, máximo de faltas y pesos
   de la tardanza y de la justificada
@@ -260,7 +270,10 @@ note bottom of BaseDatos
   Mantiene UNA conexión compartida, con
   PRAGMA foreign_keys = ON (RNF1.3).
   El CHECK del motivo solo lo admite en un
-  registro JUSTIFICADO
+  registro JUSTIFICADO.
+  Tabla clases = lista de clases pasadas
+  (RF4.6): fecha PRIMARY KEY, una fila por
+  cada fecha con asistencia registrada
 end note
 
 @enduml

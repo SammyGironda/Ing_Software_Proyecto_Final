@@ -7,6 +7,7 @@ alguien se salte la lógica de los servicios:
 - FOREIGN KEY hacia estudiantes + PRAGMA foreign_keys (RNF1.3)
 - CHECK del estado, del formato ISO de fecha y hora, y del motivo (RNF1.4)
 - cada escritura dentro de una transacción           (RNF1.5)
+- PRIMARY KEY en la fecha de la lista de clases       (RF4.6): cada clase se anota una sola vez
 
 Cuando la base rechaza una escritura, guardar() traduce el sqlite3.IntegrityError al
 ErrorSCA que corresponde: así la interfaz muestra un mensaje en español y nunca un
@@ -52,7 +53,7 @@ class BaseDatos:
     Mantiene UNA sola conexión compartida: así una base ":memory:" conserva sus
     datos entre repositorios. Al crearse, crea el archivo y las tablas si no existen.
 
-    Cubre: RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF1.5, RNF2.2, RNF2.3
+    Cubre: RF4.6, RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF1.5, RNF2.2, RNF2.3
     """
 
     def __init__(self, ruta: str = config.RUTA_BD):
@@ -104,7 +105,11 @@ class BaseDatos:
         permitido: así la base impide que un Presente o una Tardanza lleven motivo. Puede ser
         NULL porque un Justificado marcado durante la clase (CU02) no lleva motivo.
 
-        Cubre: RF1.2, RF2.7, RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF2.3
+        La tabla `clases` es la lista de clases pasadas (RF4.6): una fila por cada fecha en
+        la que se registró la asistencia de al menos un estudiante. La fecha es la clave
+        primaria, así una clase no se anota dos veces aunque se registren muchos estudiantes.
+
+        Cubre: RF1.2, RF2.7, RF4.6, RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF2.3
         """
         # La lista del CHECK sale del enum: una sola fuente para los estados válidos.
         estados_validos = ", ".join(f"'{estado.value}'" for estado in EstadoAsistencia)
@@ -142,6 +147,14 @@ class BaseDatos:
                                                      BETWEEN {config.MOTIVO_MIN}
                                                          AND {config.MOTIVO_MAX})),
                     UNIQUE (codigo_estudiante, fecha)
+                )
+                """
+            )
+            conexion.execute(
+                """
+                CREATE TABLE IF NOT EXISTS clases (
+                    fecha TEXT PRIMARY KEY NOT NULL
+                          CHECK (date(fecha) IS fecha)
                 )
                 """
             )
@@ -251,22 +264,32 @@ class RepositorioAsistencias:
     """Lectura y escritura de asistencias en la base.
 
     Fecha y hora se guardan como texto ISO ("2026-12-14", "08:05:00"), que ordena bien.
+    También lleva la lista de clases pasadas (tabla `clases`, RF4.6).
 
-    Cubre: RF2.1, RF2.3, RF2.7, RF3.1, RF3.2, RNF1.2, RNF1.3, RNF1.4, RNF1.5
+    Cubre: RF2.1, RF2.3, RF2.7, RF3.1, RF3.2, RF4.6, RNF1.2, RNF1.3, RNF1.4, RNF1.5
     """
 
     def __init__(self, bd: BaseDatos):
         self._bd = bd
 
-    def guardar(self, registro: RegistroAsistencia) -> RegistroAsistencia:
+    def guardar(
+        self, registro: RegistroAsistencia, anotar_clase: bool = False
+    ) -> RegistroAsistencia:
         """Inserta el registro dentro de una transacción y lo devuelve con su id.
+
+        Con `anotar_clase=True` (lo usa registrar_asistencia(), que ya validó el horario de
+        clase), la fecha se anota además en la lista de clases (RF4.6) DENTRO DE LA MISMA
+        transacción: o se guardan las dos cosas o ninguna (RNF1.5). Si la fecha ya estaba en
+        la lista, no se repite (ON CONFLICT DO NOTHING, que solo pasa por alto la clave
+        primaria repetida, no un CHECK). justificar_falta() lo deja en False:
+        justificar no es tomar asistencia, así que no crea una clase.
 
         La base es la última defensa: rechaza un segundo registro en la misma fecha, un
         estudiante inexistente o un estado inválido, y en ese caso no se guarda nada. Ese
         sqlite3.IntegrityError se traduce aquí al error de negocio que corresponde
         (AsistenciaDuplicada, EstudianteNoEncontrado o DatosInvalidos).
 
-        Cubre: RF2.1, RF2.3, RF2.4, RF2.7, RNF1.2, RNF1.3, RNF1.4, RNF1.5
+        Cubre: RF2.1, RF2.3, RF2.4, RF2.7, RF4.6, RNF1.2, RNF1.3, RNF1.4, RNF1.5
         """
         conexion = self._bd.conectar()
         try:
@@ -283,6 +306,12 @@ class RepositorioAsistencias:
                         registro.motivo,
                     ),
                 )
+                if anotar_clase:
+                    conexion.execute(
+                        "INSERT INTO clases (fecha) VALUES (?) "
+                        "ON CONFLICT (fecha) DO NOTHING",
+                        (registro.fecha.isoformat(),),
+                    )
         except sqlite3.IntegrityError as error:
             raise _error_de_negocio_asistencia(error) from error
         return replace(registro, id=cursor.lastrowid)
@@ -373,3 +402,29 @@ class RepositorioAsistencias:
         if cursor.rowcount == 0:
             raise ErrorSCA(MENSAJE_REGISTRO_DESAPARECIDO)
         return replace(registro, estado=estado, motivo=motivo)
+
+    def listar_clases(
+        self, desde: Optional[date] = None, hasta: Optional[date] = None
+    ) -> list[date]:
+        """Devuelve las fechas de la lista de clases pasadas, de la más antigua a la más reciente.
+
+        Una clase pasada es una fecha en la que se registró la asistencia de al menos un
+        estudiante (RF4.6). `desde` y `hasta` son opcionales e incluyen sus extremos, igual
+        que en listar_por_estudiante(); que el rango no esté invertido lo valida el servicio.
+
+        Cubre: RF4.6
+        """
+        consulta = "SELECT fecha FROM clases WHERE 1 = 1"
+        parametros: list = []
+        if desde is not None:
+            consulta += " AND fecha >= ?"
+            parametros.append(desde.isoformat())
+        if hasta is not None:
+            consulta += " AND fecha <= ?"
+            parametros.append(hasta.isoformat())
+        consulta += " ORDER BY fecha"
+        filas = self._bd.conectar().execute(consulta, parametros).fetchall()
+        try:
+            return [date.fromisoformat(fila[0]) for fila in filas]
+        except ValueError as error:
+            raise DatosInvalidos(MENSAJE_REGISTRO_DANADO) from error

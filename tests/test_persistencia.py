@@ -1,7 +1,8 @@
 """Pruebas de la capa de persistencia, directamente sobre la base SQLite.
 
-Demuestran que las reglas de integridad (RNF1.1 a RNF1.5) y la creación automática
-de la base (RNF2.3) se cumplen en la propia base, sin pasar por los servicios.
+Demuestran que las reglas de integridad (RNF1.1 a RNF1.5), la lista de clases pasadas
+(RF4.6) y la creación automática de la base (RNF2.3) se cumplen en la propia base, sin pasar
+por los servicios.
 
 Cuando el rechazo pasa por guardar(), el repositorio traduce el sqlite3.IntegrityError
 al error de negocio que corresponde; cuando se inserta con SQL directo, se ve el
@@ -23,6 +24,7 @@ from sca.excepciones import (
 from sca.modelo import Estudiante, EstadoAsistencia, RegistroAsistencia
 from sca.persistencia import BaseDatos, RepositorioEstudiantes
 
+LUNES_07 = date(2026, 12, 7)
 LUNES = date(2026, 12, 14)
 MIERCOLES = date(2026, 12, 16)
 
@@ -273,6 +275,81 @@ def test_RNF1_5_guardar_fallido_no_modifica_la_base(repo_asistencias, estudiante
     assert _contar(bd, "asistencias") == 2
 
 
+# ---------------------------------------------------------------- RF4.6
+def test_RF4_6_guardar_anota_la_clase_una_sola_vez(
+    repo_asistencias, repo_estudiantes, estudiante, bd
+):
+    """Con anotar_clase=True la fecha entra a la lista de clases una sola vez, aunque se
+    registren dos estudiantes ese día."""
+    repo_estudiantes.guardar(Estudiante("7654321", "Luis", "Pérez"))
+    repo_asistencias.guardar(_registro(estudiante.codigo), anotar_clase=True)
+    repo_asistencias.guardar(_registro("7654321"), anotar_clase=True)
+    assert repo_asistencias.listar_clases() == [LUNES]
+    assert _contar(bd, "clases") == 1
+
+
+def test_RF4_6_guardar_sin_anotar_no_crea_clase(repo_asistencias, estudiante, bd):
+    """Sin anotar_clase (como en una justificación) el registro se guarda pero no es una clase."""
+    repo_asistencias.guardar(_registro(estudiante.codigo, estado=EstadoAsistencia.JUSTIFICADO))
+    assert _contar(bd, "asistencias") == 1
+    assert repo_asistencias.listar_clases() == []
+
+
+def test_RF4_6_RNF1_5_guardar_rechazado_no_anota_la_clase(repo_asistencias, estudiante, bd):
+    """Si la base rechaza el registro, la clase tampoco se anota: es una sola transacción."""
+    with pytest.raises(EstudianteNoEncontrado):
+        repo_asistencias.guardar(_registro("0000000"), anotar_clase=True)
+    repo_asistencias.guardar(_registro(estudiante.codigo, MIERCOLES), anotar_clase=True)
+    with pytest.raises(AsistenciaDuplicada):
+        repo_asistencias.guardar(_registro(estudiante.codigo, MIERCOLES), anotar_clase=True)
+    assert _contar(bd, "asistencias") == 1
+    assert repo_asistencias.listar_clases() == [MIERCOLES]
+
+
+def test_RF4_6_clase_repetida_falla_por_clave_primaria(bd):
+    """SQL directo: la misma fecha no se puede anotar dos veces en la lista de clases."""
+    conexion = bd.conectar()
+    with conexion:
+        conexion.execute("INSERT INTO clases (fecha) VALUES ('2026-12-14')")
+    with pytest.raises(sqlite3.IntegrityError):
+        with conexion:
+            conexion.execute("INSERT INTO clases (fecha) VALUES ('2026-12-14')")
+    assert _contar(bd, "clases") == 1
+
+
+@pytest.mark.parametrize("fecha", [None, "hoy", "14/12/2026", "2026-02-31"])
+def test_RF4_6_RNF1_4_clase_con_fecha_mal_formada_falla(bd, fecha):
+    """SQL directo: la lista de clases solo admite fechas ISO reales (NOT NULL y CHECK)."""
+    conexion = bd.conectar()
+    with pytest.raises(sqlite3.IntegrityError):
+        with conexion:
+            conexion.execute("INSERT INTO clases (fecha) VALUES (?)", (fecha,))
+    assert _contar(bd, "clases") == 0
+
+
+def test_RF4_6_listar_clases_en_orden_y_con_rango(repo_asistencias, estudiante):
+    """La lista sale de la más antigua a la más reciente y respeta el rango (extremos incluidos)."""
+    for fecha in (MIERCOLES, LUNES, LUNES_07):
+        repo_asistencias.guardar(_registro(estudiante.codigo, fecha), anotar_clase=True)
+    assert repo_asistencias.listar_clases() == [LUNES_07, LUNES, MIERCOLES]
+    assert repo_asistencias.listar_clases(LUNES, MIERCOLES) == [LUNES, MIERCOLES]
+    assert repo_asistencias.listar_clases(hasta=LUNES) == [LUNES_07, LUNES]
+
+
+def test_RF4_6_RNF1_4_listar_clases_con_fila_danada_da_datos_invalidos(repo_asistencias, bd):
+    """Una fecha dañada en la lista de clases da DatosInvalidos, no un ValueError crudo.
+
+    La fila se inserta con el CHECK desactivado, como quedaría una base editada por fuera.
+    """
+    conexion = bd.conectar()
+    conexion.execute("PRAGMA ignore_check_constraints = ON")
+    with conexion:
+        conexion.execute("INSERT INTO clases (fecha) VALUES ('hoy')")
+
+    with pytest.raises(DatosInvalidos, match="registro dañado"):
+        repo_asistencias.listar_clases()
+
+
 # ---------------------------------------------------------------- RNF2.3
 def test_RNF2_3_crea_base_si_no_existe(tmp_path):
     """Si el archivo (y su carpeta) no existen, se crean con el esquema completo."""
@@ -285,7 +362,7 @@ def test_RNF2_3_crea_base_si_no_existe(tmp_path):
     }
     bd.conectar().close()
     assert ruta.exists()
-    assert {"estudiantes", "asistencias"} <= tablas
+    assert {"estudiantes", "asistencias", "clases"} <= tablas
 
 
 def test_RNF2_3_reabrir_conserva_datos(tmp_path):

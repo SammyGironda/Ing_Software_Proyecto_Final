@@ -91,7 +91,7 @@ class HorarioClase:
     def es_tardanza(self, hora: time) -> bool:
         """Indica si la hora de llegada es posterior al inicio más la tolerancia.
 
-        Con inicio 08:00 y tolerancia 10: 08:10 no es tardanza, 08:11 sí.
+        Con inicio 12:00 y tolerancia 60: 13:00 no es tardanza, 13:01 sí.
 
         Cubre: RF2.2
         """

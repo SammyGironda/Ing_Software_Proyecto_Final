@@ -29,6 +29,10 @@ class EstadoAsistencia(Enum):
 class CondicionAsistencia(Enum):
     """Condición final de un estudiante según su porcentaje y sus faltas.
 
+    SIN_REGISTROS es para un período en el que todavía no hubo ninguna clase (RF4.2): un
+    estudiante sin registros en un período CON clases tiene 0 % y todas esas clases como
+    ausencias, no "Sin registros".
+
     Cubre: RF4.2, RF4.3, RF4.5
     """
 
@@ -94,7 +98,12 @@ class RegistroAsistencia:
 class ResultadoAsistencia:
     """Resultado del cálculo: porcentaje, condición, motivo y desglose por estado.
 
-    Cubre: RF4.1, RF4.2, RF4.3, RF4.4, RF4.5
+    `total` es la cantidad de clases pasadas del período (RF4.6), no la de registros.
+    `ausencias` incluye las clases pasadas en las que el estudiante no tiene ningún
+    registro; `sin_registro` dice cuántas de esas ausencias son de ese tipo, para que el
+    docente pueda verificar la cuenta: presentes + tardanzas + justificados + ausencias = total.
+
+    Cubre: RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RF4.6
     """
 
     porcentaje: float
@@ -105,3 +114,4 @@ class ResultadoAsistencia:
     justificados: int
     ausencias: int
     total: int
+    sin_registro: int

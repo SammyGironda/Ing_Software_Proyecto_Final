@@ -32,6 +32,7 @@ LUNES = date(2026, 12, 14)
 LUNES_SIGUIENTE = date(2026, 12, 21)
 LUNES_ANTERIOR = date(2026, 12, 7)
 MARTES_ANTERIOR = date(2026, 12, 8)  # martes: no es día de clase
+MIERCOLES_ANTERIOR = date(2026, 12, 9)
 
 
 @pytest.fixture
@@ -90,18 +91,29 @@ def _con_estudiante(ruta: Path) -> None:
     bd.conectar().close()
 
 
-def _con_ausencia(ruta: Path, fecha: date) -> None:
-    """Deja en la base temporal una ausencia del estudiante de prueba en esa fecha."""
+def _con_registro(
+    ruta: Path,
+    fecha: date,
+    estado: EstadoAsistencia = EstadoAsistencia.PRESENTE,
+    codigo: str = "1234567",
+) -> None:
+    """Deja en la base temporal un registro tomado en clase: su fecha queda en la lista de clases."""
     bd = BaseDatos(str(ruta))
     RepositorioAsistencias(bd).guardar(
         RegistroAsistencia(
-            codigo_estudiante="1234567",
+            codigo_estudiante=codigo,
             fecha=fecha,
             hora_llegada=time(8, 0),
-            estado=EstadoAsistencia.AUSENTE,
-        )
+            estado=estado,
+        ),
+        anotar_clase=True,
     )
     bd.conectar().close()
+
+
+def _con_ausencia(ruta: Path, fecha: date) -> None:
+    """Deja en la base temporal una ausencia del estudiante de prueba, tomada en clase."""
+    _con_registro(ruta, fecha, EstadoAsistencia.AUSENTE)
 
 
 def _abrir_app() -> AppTest:
@@ -246,19 +258,9 @@ def test_CN62_RF3_1_RNF1_4_una_fila_danada_muestra_un_error_amable(ruta_bd):
 def test_CN63_RF4_4_RF4_5_la_pantalla_muestra_desglose_y_motivo(ruta_bd):
     """Con 10 Presentes y 4 Ausencias, la pantalla muestra el desglose y el motivo del RF4.5."""
     _con_estudiante(ruta_bd)
-    bd = BaseDatos(str(ruta_bd))
-    repo = RepositorioAsistencias(bd)
     estados = [EstadoAsistencia.PRESENTE] * 10 + [EstadoAsistencia.AUSENTE] * 4
     for numero, estado in enumerate(estados):
-        repo.guardar(
-            RegistroAsistencia(
-                codigo_estudiante="1234567",
-                fecha=LUNES - timedelta(days=numero),
-                hora_llegada=time(8, 0),
-                estado=estado,
-            )
-        )
-    bd.conectar().close()
+        _con_registro(ruta_bd, LUNES - timedelta(days=numero), estado)
 
     app = _abrir_app()
     app.button(key="btn_calcular").click().run()
@@ -270,7 +272,7 @@ def test_CN63_RF4_4_RF4_5_la_pantalla_muestra_desglose_y_motivo(ruta_bd):
     assert metricas["Tardanzas"] == "0"
     assert metricas["Justificados"] == "0"
     assert metricas["Ausencias"] == "4"
-    assert metricas["Total"] == "14"
+    assert metricas["Clases pasadas"] == "14"
     textos = " ".join(marca.value for marca in app.markdown)
     assert "No alcanza el mínimo" in textos
     assert "Supera el máximo de faltas" in textos
@@ -338,3 +340,70 @@ def test_CN78_RF2_7_dia_sin_clase_se_rechaza_en_pantalla(ruta_bd, reloj):
     assert any("no fue día de clase" in error.value for error in app.error)
     assert len(app.success) == 0
     assert _asistencias_guardadas(ruta_bd) == []
+
+
+# ================================== RF4.6 — La lista de clases pasadas en la pantalla
+def _con_otro_estudiante(ruta: Path, codigo: str = "7654321") -> None:
+    """Deja en la base temporal a un segundo estudiante (Luis Pérez)."""
+    bd = BaseDatos(str(ruta))
+    RepositorioEstudiantes(bd).guardar(Estudiante(codigo=codigo, nombres="Luis", apellidos="Pérez"))
+    bd.conectar().close()
+
+
+def test_CN86_RF4_4_RF4_6_la_pantalla_muestra_la_lista_de_clases_pasadas(ruta_bd):
+    """Hubo 3 clases y Ana estuvo en 2: 66,67 %, 3 clases pasadas y la que falta sin registro."""
+    _con_estudiante(ruta_bd)
+    _con_otro_estudiante(ruta_bd)
+    _con_registro(ruta_bd, LUNES_ANTERIOR)
+    _con_registro(ruta_bd, MIERCOLES_ANTERIOR, codigo="7654321")  # Ana no tiene registro
+    _con_registro(ruta_bd, LUNES)
+
+    app = _abrir_app()
+    app.selectbox(key="hist_estudiante").set_value("1234567").run()
+    app.button(key="btn_calcular").click().run()
+
+    assert not app.exception
+    metricas = {metrica.label: metrica.value for metrica in app.metric}
+    assert metricas["Porcentaje de asistencia"] == "66,67 %"
+    assert metricas["Presentes"] == "2"
+    assert metricas["Ausencias"] == "1"
+    assert metricas["Clases pasadas"] == "3"
+    leyendas = " ".join(leyenda.value for leyenda in app.caption)
+    assert "Las ausencias incluyen 1 clase(s) pasada(s) sin registro" in leyendas
+    textos = " ".join(marca.value for marca in app.markdown)
+    assert "Lista de clases pasadas del período: 3" in textos
+    # La lista de clases es la última tabla: de la más antigua a la más reciente
+    tabla = app.dataframe[-1].value
+    assert list(tabla["Fecha"]) == ["07/12/2026", "09/12/2026", "14/12/2026"]
+    assert list(tabla["Estudiante"]) == [
+        "Presente",
+        "Sin registro (cuenta como ausencia)",
+        "Presente",
+    ]
+
+
+def test_CN87_RF2_7_RF4_6_aviso_al_justificar_una_fecha_sin_clase_anotada(ruta_bd, reloj):
+    """Justificar un día en que nadie registró asistencia: se guarda, pero avisa que no cuenta aún.
+
+    En cambio, una ausencia de un día que sí está en la lista de clases se justifica sin aviso.
+    """
+    _con_estudiante(ruta_bd)
+    _con_ausencia(ruta_bd, LUNES_ANTERIOR)  # el lunes 07/12 sí es una clase de la lista
+
+    app = _abrir_app()
+    app.date_input(key="just_fecha").set_value(MIERCOLES_ANTERIOR)  # nadie registró ese día
+    app.text_input(key="just_motivo").input(MOTIVO)
+    app.button(key="btn_justificar").click().run()
+
+    assert not app.exception
+    assert any("Falta justificada" in exito.value for exito in app.success)
+    assert any("todavía no figura en la lista de clases" in aviso.value for aviso in app.warning)
+
+    app.date_input(key="just_fecha").set_value(LUNES_ANTERIOR)
+    app.text_input(key="just_motivo").input(MOTIVO)
+    app.button(key="btn_justificar").click().run()
+
+    assert not app.exception
+    assert any("Falta justificada" in exito.value for exito in app.success)
+    assert len(app.warning) == 0
+    assert len(_asistencias_guardadas(ruta_bd)) == 2

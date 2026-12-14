@@ -2,7 +2,8 @@
 
 Clase: InterfazUsuario (ver docs/diagramas/clases_capas.puml, paquete "Frontera").
 Cuatro pestañas: Estudiantes (CU01), Asistencia (CU02), Justificar (CU06) e Historial
-(CU03, con el botón "Calcular porcentaje" de CU04).
+(CU03, con el botón "Calcular porcentaje" de CU04, que muestra también la lista de clases
+pasadas del período, RF4.6).
 
 Este es el ÚNICO archivo que lee el reloj (datetime.now()): la lógica de sca/ recibe
 siempre la fecha y la hora como parámetros. Por eso la regla "ni fecha ni hora futuras"
@@ -22,12 +23,27 @@ import config
 from sca.calculadora import CalculadoraAsistencia
 from sca.excepciones import ErrorSCA
 from sca.horario import HorarioClase
-from sca.modelo import CondicionAsistencia, EstadoAsistencia, ResultadoAsistencia
+from sca.modelo import (
+    CondicionAsistencia,
+    EstadoAsistencia,
+    RegistroAsistencia,
+    ResultadoAsistencia,
+)
 from sca.persistencia import BaseDatos, RepositorioAsistencias, RepositorioEstudiantes
 from sca.servicios import ServicioAsistencia, ServicioEstudiantes
 
 # Texto exacto del criterio de aceptación de RF3.3.
 MENSAJE_SIN_REGISTROS = "Sin registros en el período"
+
+# Lo que se muestra en la lista de clases cuando el estudiante no tiene registro ese día (RF4.6).
+TEXTO_SIN_REGISTRO = "Sin registro (cuenta como ausencia)"
+
+# Aviso al justificar una fecha que todavía no está en la lista de clases (RF2.7, RF4.6).
+MENSAJE_FECHA_SIN_CLASE = (
+    "Ese día todavía no figura en la lista de clases: nadie registró asistencia en esa fecha. "
+    "La justificación queda guardada, pero entra al porcentaje recién cuando se registre la "
+    "asistencia de ese día (RF4.6)."
+)
 
 # Mensaje para cualquier fallo de la base (archivo bloqueado, disco lleno...). Los errores
 # de negocio llegan como ErrorSCA y ya traen su propio mensaje en español.
@@ -91,7 +107,7 @@ class InterfazUsuario:
     un traceback a la pantalla. Ninguna pantalla, salvo el registro de asistencia (que lo
     valida en el servicio), tiene restricción de horario (RNF2.1).
 
-    Cubre: RF1.1-RF1.4, RF2.1-RF2.7, RF3.1-RF3.3, RF4.1-RF4.5, RNF2.1
+    Cubre: RF1.1-RF1.4, RF2.1-RF2.7, RF3.1-RF3.3, RF4.1-RF4.6, RNF2.1
     """
 
     def __init__(
@@ -297,7 +313,11 @@ class InterfazUsuario:
         propio calendario, y el servicio vuelve a comprobarlo con la fecha del reloj al pulsar
         el botón, porque la página puede quedar abierta de un día para otro.
 
-        Cubre: RF2.7, RNF2.1
+        Si la fecha justificada todavía no está en la lista de clases (nadie registró
+        asistencia ese día), avisa que la justificación no entra al porcentaje hasta que
+        esa fecha sea una clase (RF4.6).
+
+        Cubre: RF2.7, RF4.6, RNF2.1
         """
         st.subheader("Justificar falta")
         st.caption(
@@ -351,6 +371,17 @@ class InterfazUsuario:
             f"Falta justificada: {registro.fecha.strftime('%d/%m/%Y')} — estado final: "
             f"**{_texto_estado(registro.estado)}**, motivo: «{registro.motivo}»"
         )
+        try:
+            clases = self._servicio_asistencia.listar_clases(registro.fecha, registro.fecha)
+        except ErrorSCA as error:
+            st.error(error.mensaje)
+            return
+        except sqlite3.Error:
+            st.error(MENSAJE_ERROR_BD)
+            return
+        if not clases:
+            st.warning(MENSAJE_FECHA_SIN_CLASE)
+            return
         st.info(
             "Una falta justificada cuenta como asistencia "
             f"({config.PESO_JUSTIFICADA}) y no suma al máximo de faltas (RF4.1, RF4.5): "
@@ -365,7 +396,10 @@ class InterfazUsuario:
         La tabla incluye la columna Motivo, que muestra el motivo de las faltas
         justificadas con CU06 (RF2.7) y queda vacía en los demás registros.
 
-        Cubre: RF2.7, RF3.1, RF3.2, RF3.3, RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RNF2.1
+        El porcentaje se calcula sobre las clases pasadas del período, y debajo se muestra
+        esa lista de clases con lo que tiene el estudiante en cada una (RF4.6).
+
+        Cubre: RF2.7, RF3.1, RF3.2, RF3.3, RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RF4.6, RNF2.1
         """
         st.subheader("Consultar historial")
         codigo = self._selector_estudiante("hist_estudiante")
@@ -421,6 +455,7 @@ class InterfazUsuario:
         if st.button("Calcular porcentaje", key="btn_calcular", type="primary"):
             try:
                 resultado = self._servicio_asistencia.obtener_porcentaje(codigo, desde, hasta)
+                clases = self._servicio_asistencia.listar_clases(desde, hasta)
             except ErrorSCA as error:
                 st.error(error.mensaje)
                 return
@@ -428,6 +463,7 @@ class InterfazUsuario:
                 st.error(MENSAJE_ERROR_BD)
                 return
             self._mostrar_resultado(resultado)
+            self._mostrar_clases(clases, registros)
 
     # -------------------------------------------------------------- ayudantes
     def _selector_estudiante(self, clave: str) -> Optional[str]:
@@ -452,7 +488,11 @@ class InterfazUsuario:
         )
 
     def _mostrar_resultado(self, resultado: ResultadoAsistencia) -> None:
-        """Muestra porcentaje, condición con color, motivo y desglose por estado (RF4.4)."""
+        """Muestra porcentaje, condición con color, motivo y desglose por estado (RF4.4).
+
+        El desglose termina con las clases pasadas del período (RF4.6): presentes +
+        tardanzas + justificados + ausencias da ese total, así el docente puede verificarlo.
+        """
         color = _COLOR_CONDICION[resultado.condicion]
         columna_porcentaje, columna_condicion = st.columns([1, 2])
         columna_porcentaje.metric("Porcentaje de asistencia", _texto_porcentaje(resultado.porcentaje))
@@ -466,13 +506,37 @@ class InterfazUsuario:
         tardanzas.metric("Tardanzas", resultado.tardanzas)
         justificados.metric("Justificados", resultado.justificados)
         ausencias.metric("Ausencias", resultado.ausencias)
-        total.metric("Total", resultado.total)
+        total.metric("Clases pasadas", resultado.total)
         st.caption(
             f"Fórmula: (Presentes + {config.PESO_JUSTIFICADA} × Justificados + "
-            f"{config.PESO_TARDANZA} × Tardanzas) ÷ Total × 100. "
-            f"Mínimo {_texto_porcentaje(config.UMBRAL_MINIMO)} y como máximo "
+            f"{config.PESO_TARDANZA} × Tardanzas) ÷ Clases pasadas × 100. "
+            f"Las ausencias incluyen {resultado.sin_registro} clase(s) pasada(s) sin registro "
+            f"del estudiante. Mínimo {_texto_porcentaje(config.UMBRAL_MINIMO)} y como máximo "
             f"{config.MAX_FALTAS} ausencias."
         )
+
+    def _mostrar_clases(self, clases: list[date], registros: list[RegistroAsistencia]) -> None:
+        """Muestra la lista de clases pasadas del período y lo que tiene el estudiante en cada una.
+
+        Una clase sin registro del estudiante aparece como "Sin registro (cuenta como
+        ausencia)": así se ve de dónde sale cada ausencia del desglose (RF4.6).
+        """
+        st.markdown(f"**Lista de clases pasadas del período: {len(clases)}**")
+        if not clases:
+            st.caption("Todavía no se registró asistencia de nadie en ninguna fecha del período.")
+            return
+        estado_por_fecha = {r.fecha: _texto_estado(r.estado) for r in registros}
+        filas = []
+        for numero, fecha in enumerate(clases, start=1):
+            filas.append(
+                {
+                    "N.º": numero,
+                    "Fecha": fecha.strftime("%d/%m/%Y"),
+                    "Día": _DIAS_SEMANA[fecha.weekday()],
+                    "Estudiante": estado_por_fecha.get(fecha, TEXTO_SIN_REGISTRO),
+                }
+            )
+        st.dataframe(filas, hide_index=True, width="stretch")
 
 
 @st.cache_resource

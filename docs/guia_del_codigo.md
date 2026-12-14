@@ -43,9 +43,9 @@ Aparte están `config.py` (los valores de las reglas) y `sca/excepciones.py` (lo
 | `excepciones.py` | `ErrorSCA` y sus 8 subclases, cada una con un mensaje en español. |
 | `validador.py` | `ValidadorEstudiante`: formato del código y de los nombres. |
 | `horario.py` | `HorarioClase`: ¿es día de clase?, ¿está dentro del horario?, ¿es tardanza? |
-| `calculadora.py` | `CalculadoraAsistencia`: porcentaje y condición. ★ McCabe, V(G) = 8. |
+| `calculadora.py` | `CalculadoraAsistencia`: porcentaje sobre las clases pasadas y condición. ★ McCabe, V(G) = 8. |
 | `servicios.py` | `ServicioEstudiantes` y `ServicioAsistencia`: ejecutan los casos de uso. `registrar_asistencia()` es ★ McCabe, V(G) = 6. |
-| `persistencia.py` | `BaseDatos` y los dos repositorios: aquí vive el SQL de la aplicación. |
+| `persistencia.py` | `BaseDatos` y los dos repositorios: aquí vive el SQL de la aplicación, incluida la tabla `clases` (la lista de clases pasadas). |
 
 ### Carpeta `tests/`
 
@@ -116,8 +116,8 @@ sequenceDiagram
         Note over S: D5 tarde = el estado pasa a TARDANZA
     end
 
-    S->>RA: guardar(registro)
-    RA->>DB: INSERT dentro de una transaccion
+    S->>RA: guardar(registro, anotar_clase=True)
+    RA->>DB: INSERT en asistencias y en clases, en una sola transaccion
     DB-->>RA: id de la fila nueva
     RA-->>S: registro con su id
     S-->>A: RegistroAsistencia
@@ -134,7 +134,9 @@ sequenceDiagram
    Modo corrección usa la fecha y hora editadas y rechaza las futuras.
 4. **Llama a `registrar_asistencia()`.** Ahí están las decisiones D1 a D5.
 5. **`RepositorioAsistencias.guardar()`** convierte fecha, hora y estado a texto y hace el `INSERT`
-   dentro de `with conexion:` (si algo falla, no queda nada a medias).
+   dentro de `with conexion:` (si algo falla, no queda nada a medias). Como el servicio le pasa
+   `anotar_clase=True`, en esa misma transacción anota la fecha en la tabla `clases`, la lista de clases
+   pasadas (RF4.6). Si la fecha ya estaba, no la repite.
 6. **Vuelta.** `app.py` muestra `st.success`. Si en el camino hubo un error de negocio, lo atrapa con
    `except ErrorSCA` y muestra su mensaje con `st.error`.
 
@@ -145,6 +147,9 @@ sequenceDiagram
   `UNIQUE(codigo_estudiante, fecha)`.
 - **La lógica nunca lee el reloj:** recibe fecha y hora, por eso las pruebas pueden simular
   cualquier momento.
+- **Registrar asistencia también crea la clase.** Una clase pasada es una fecha en la que se registró
+  a alguien; con eso, el porcentaje se calcula sobre las clases pasadas y una clase sin registro del
+  estudiante cuenta como ausencia (RF4.6). Justificar una falta no crea una clase.
 
 #### Pregunta posible
 

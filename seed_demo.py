@@ -7,11 +7,16 @@ validación de datos, horario de clase, duplicados y tardanza automática (RF2.2
 Se puede correr varias veces: lo que ya existe se salta. Para empezar de cero, borre
 data/asistencia.db (con la aplicación cerrada) y vuelva a ejecutarlo.
 
+Como la asistencia se registra por el servicio, cada una de las 15 fechas queda anotada en la
+lista de clases pasadas (RF4.6), y el porcentaje de cada estudiante se calcula sobre esas 15.
+
 Estudiantes (con los valores de config.py de la especificación):
 - 2026001  13 P, 1 T, 0 J, 1 A  -> 90,00 %  Regular
 - 2026002   5 P, 6 T, 1 J, 3 A  -> 60,00 %  No alcanza: porcentaje bajo el mínimo  (RF4.3)
 - 2026003  10 P, 0 T, 1 J, 4 A  -> 73,33 %  No alcanza: supera el máximo de faltas (RF4.5)
-- 2026004  sin registros        ->  0,00 %  Sin registros                          (RF4.2, RF3.3)
+- 2026004  sin registros: las 15 clases cuentan como ausencia
+                                ->  0,00 %  No alcanza: supera el máximo de faltas (RF4.1, RF4.6)
+  (su historial muestra "Sin registros en el período", RF3.3)
 """
 
 from datetime import date, datetime, time, timedelta
@@ -113,6 +118,8 @@ def main() -> None:
     print(f"Cargando datos de demostración en {ruta_bd}")
     resumen = cargar_datos_demo(ruta_bd)
     print()
+    clases = resumen[0][2].total if resumen else 0
+    print(f"Clases pasadas en la lista (RF4.6): {clases}. A incluye las clases sin registro.")
     print(f"{'Código':<9}{'Estudiante':<28}{'P':>3}{'T':>3}{'J':>3}{'A':>3}{'%':>9}  Condición — motivo")
     for codigo, nombre, r in resumen:
         print(

@@ -5,8 +5,10 @@ Aplicación para una materia que se dicta dos días por semana. Hace tres cosas:
 - Registra estudiantes.
 - Registra la asistencia de cada clase y marca sola la tardanza.
 - Justifica faltas (certificado médico, permiso) en cualquier momento, también fuera del horario de clase.
-- Muestra el historial de cada estudiante con su porcentaje de asistencia y su condición: Regular, No alcanza
-  el mínimo o Sin registros.
+- Lleva la lista de clases pasadas: cada fecha en la que se registró la asistencia de al menos un estudiante.
+- Muestra el historial de cada estudiante con su porcentaje de asistencia calculado sobre las clases pasadas
+  (una clase sin registro del estudiante cuenta como ausencia) y su condición: Regular, No alcanza el mínimo o
+  Sin registros (cuando todavía no hubo clases).
 
 Es el proyecto final, individual, de QSA del Taller de Ingeniería de Software. Está hecho en Python, con
 SQLite para los datos y Streamlit para la interfaz.
@@ -18,9 +20,9 @@ notificaciones. La especificación completa está en [`docs/requerimientos.md`](
 
 | Verificación | Resultado | Evidencia |
 | --- | --- | --- |
-| Pruebas | 140 ejecuciones en verde (119 funciones): 92 de caja negra (79 casos, CN01–CN79), 14 de caja blanca, 32 de persistencia y 2 de configuración | [`docs/evidencias/pytest.txt`](docs/evidencias/pytest.txt) |
-| Trazabilidad | Los 28 requerimientos (19 RF y 9 RNF) llegan a un caso de uso, una clase, un método y al menos una prueba. El cruce documentos ↔ nombres de las pruebas se verifica solo: **0 discrepancias** | [`docs/matriz_trazabilidad.md`](docs/matriz_trazabilidad.md), [`docs/evidencias/trazabilidad.txt`](docs/evidencias/trazabilidad.txt) |
-| McCabe | `registrar_asistencia()`: V(G) = 6. `calcular_porcentaje()`: V(G) = 8. Radon da lo mismo que el cálculo a mano; el paquete `sca/` tiene 64 bloques con promedio A (2,30) y `justificar_falta()` da 6 sin ser módulo ★ | [`docs/mccabe.md`](docs/mccabe.md), [`docs/evidencias/radon.txt`](docs/evidencias/radon.txt) |
+| Pruebas | 158 ejecuciones en verde (134 funciones): 100 de caja negra (87 casos, CN01–CN87), 14 de caja blanca, 42 de persistencia y 2 de configuración | [`docs/evidencias/pytest.txt`](docs/evidencias/pytest.txt) |
+| Trazabilidad | Los 29 requerimientos (20 RF y 9 RNF) llegan a un caso de uso, una clase, un método y al menos una prueba. El cruce documentos ↔ nombres de las pruebas se verifica solo: **0 discrepancias** | [`docs/matriz_trazabilidad.md`](docs/matriz_trazabilidad.md), [`docs/evidencias/trazabilidad.txt`](docs/evidencias/trazabilidad.txt) |
+| McCabe | `registrar_asistencia()`: V(G) = 6. `calcular_porcentaje()`: V(G) = 8. Radon da lo mismo que el cálculo a mano; el paquete `sca/` tiene 66 bloques con promedio A (2,44) y `justificar_falta()` da 6 sin ser módulo ★ | [`docs/mccabe.md`](docs/mccabe.md), [`docs/evidencias/radon.txt`](docs/evidencias/radon.txt) |
 | Cobertura de ramas | 100 % en `sca/`. Los dos métodos ★ llegan al 100 % solo con las pruebas de caja blanca | [`docs/evidencias/cobertura.txt`](docs/evidencias/cobertura.txt), [`docs/evidencias/cobertura_caja_blanca.txt`](docs/evidencias/cobertura_caja_blanca.txt) |
 
 ## Requisitos
@@ -71,9 +73,11 @@ del data\asistencia.db        # en Linux o macOS: rm data/asistencia.db
 python seed_demo.py           # vuelve a cargar los 4 estudiantes de ejemplo
 ```
 
-> **Base creada antes de RF2.7.** La tabla de asistencias tiene ahora la columna `motivo`. Una base
-> anterior no la tiene y el historial fallaría al abrirse, así que hay que borrarla y volver a sembrarla
-> con los tres comandos de arriba (el archivo no está en el repositorio: se crea solo).
+> **Base creada antes de RF2.7 o de RF4.6.** La tabla de asistencias tiene ahora la columna `motivo`, y la
+> base tiene una tabla nueva, `clases` (la lista de clases pasadas). Una base anterior a RF2.7 no tiene la
+> columna y el historial fallaría al abrirse; en una anterior a RF4.6 la tabla `clases` se crea vacía y
+> todos los porcentajes darían "Sin registros". En los dos casos hay que borrarla y volver a sembrarla con
+> los tres comandos de arriba (el archivo no está en el repositorio: se crea solo).
 
 La aplicación tiene cuatro pestañas:
 
@@ -82,7 +86,7 @@ La aplicación tiene cuatro pestañas:
 | Estudiantes | CU01 | Registra un estudiante (código, nombres y apellidos) y muestra la lista ordenada por apellido |
 | Asistencia | CU02 (incluye CU05) | Registra la asistencia de un estudiante en una fecha. Solo se acepta un día de clase entre las 08:00 y las 10:00, y un Presente que llega después de las 08:10 se guarda como Tardanza |
 | Justificar | CU06 | Justifica una falta de un día de clase pasado o de hoy, con su motivo. Funciona a cualquier hora y cualquier día |
-| Historial | CU03 (extendido por CU04) | Muestra los registros (con la columna Motivo), con un filtro opcional por fechas. El botón **Calcular porcentaje** muestra el porcentaje, la condición, el motivo y el desglose |
+| Historial | CU03 (extendido por CU04) | Muestra los registros (con la columna Motivo), con un filtro opcional por fechas. El botón **Calcular porcentaje** muestra el porcentaje sobre las clases pasadas, la condición, el motivo, el desglose y la lista de clases del período, con lo que tiene el estudiante en cada una |
 
 La fecha y la hora de llegada **las pone el sistema** con el reloj del momento en que se pulsa
 **Registrar asistencia**, y se muestran como solo lectura (RF2.6). Para corregir un olvido —o para mostrar
@@ -106,36 +110,68 @@ el motivo, que es obligatorio (de 3 a 200 caracteres, configurables en `config.p
 Una falta justificada cuenta como asistencia (peso 1,0) y deja de contar para el máximo de faltas, así que
 el porcentaje y la condición cambian enseguida. El motivo se ve en la columna **Motivo** del historial.
 
+### Porcentaje sobre las clases pasadas (RF4.6)
+
+Una **clase pasada** es cada fecha en la que se registró la asistencia de al menos un estudiante, dentro de
+los días y del horario de clase. Al registrar la asistencia, el sistema anota esa fecha en la **lista de
+clases** (una sola vez, aunque se registren muchos estudiantes). El porcentaje de cada estudiante se
+calcula sobre esa lista:
+
+- Porcentaje = (Presentes + Justificados + 0,5 × Tardanzas) ÷ **clases pasadas** × 100.
+- Una clase en la que el estudiante no tiene ningún registro cuenta como **ausencia** (y suma al máximo de
+  faltas).
+- Si en el período todavía no hubo ninguna clase, el resultado es 0 % "Sin registros".
+- Justificar una falta **no** crea una clase: si nadie registró asistencia ese día, la justificación queda
+  guardada, pero entra al porcentaje cuando se registre la asistencia de esa fecha (la pantalla lo avisa).
+
+Así se evita que un estudiante con un solo registro Presente aparezca con 100 % aunque hayan pasado 15
+clases. En el historial, **Calcular porcentaje** muestra las clases pasadas del período y la lista de esas
+clases con lo que tiene el estudiante en cada una ("Sin registro (cuenta como ausencia)" cuando falta).
+
 ### Guion de la demostración
 
+El orden importa: registrar una asistencia en una fecha nueva crea una clase para **todos** (RF4.6). Por eso
+el historial y la justificación se muestran antes del registro de asistencia.
+
 1. Cierre la aplicación, borre `data/asistencia.db` y ejecute `python seed_demo.py` (deja los 4 estudiantes
-   de la tabla de abajo). Después, `streamlit run app.py`.
+   de la tabla de abajo y 15 clases en la lista). Después, `streamlit run app.py`.
 2. **Estudiantes:** registre uno nuevo; pruebe un código de 5 dígitos para ver el mensaje de error (RF1.2) y
    observe que el formulario se limpia tras un registro correcto.
-3. **Asistencia:** elija un estudiante y pulse Registrar sin tocar nada. La fecha y la hora son las del
-   sistema y están bloqueadas (RF2.6). Si está fuera del horario de clase, el sistema lo rechaza (RF2.5).
-4. **Modo corrección:** enciéndalo y, sobre un día de clase **ya pasado** (por ejemplo el lunes 14/12/2026),
-   muestre los tres casos: 08:11 se guarda como **Tardanza** (RF2.2), 07:59 se rechaza por **fuera de
-   horario** (RF2.5) y una fecha del próximo lunes se rechaza por **futura** (RF2.6). Un segundo registro
-   del mismo día también se rechaza (RF2.3).
-5. **Historial:** elija `2026003`, pulse **Calcular porcentaje** y muestre el 73,33 % con la condición en rojo
-   y el motivo "Supera el máximo de faltas" (RF4.4, RF4.5). Con el filtro de fechas, el porcentaje se calcula
-   solo sobre los registros consultados (RF4.1).
-6. **Justificar:** en el Historial de `2026003`, mire la fecha de una de sus ausencias y cópiela. Vaya a la
+3. **Historial:** elija `2026003`, pulse **Calcular porcentaje** y muestre el 73,33 % con la condición en rojo,
+   el motivo "Supera el máximo de faltas" y el desglose, que suma las **15 clases pasadas** (RF4.4, RF4.5).
+   Debajo está la lista de las 15 clases con lo que tiene en cada una (RF4.6).
+4. **Clases sin registro:** elija `2026004` (Pedro). Su historial dice "Sin registros en el período" (RF3.3),
+   pero **Calcular porcentaje** da 0 % con 15 ausencias: hubo 15 clases y no estuvo en ninguna (RF4.1,
+   RF4.6). Con el filtro de fechas antes del 05/10/2026 no hay ninguna clase y el resultado es "Sin
+   registros", "No hubo clases en el período" (RF4.2).
+5. **Justificar:** en el Historial de `2026003`, mire la fecha de una de sus ausencias y cópiela. Vaya a la
    pestaña **Justificar**, elija ese estudiante y esa fecha, escriba "Certificado médico" y pulse
    **Justificar falta** (RF2.7). Vuelva al Historial: esa fila ahora dice **Justificado** con su motivo y,
    al pulsar **Calcular porcentaje**, pasa de 73,33 % "No alcanza el mínimo" a **80,00 % Regular**, porque
    le quedan 3 ausencias y la justificada cuenta como asistencia (RF4.1, RF4.5). Muestre también que una
    fecha que no fue día de clase se rechaza, y que justificar funciona aunque sea de noche o fin de semana.
+6. **Asistencia:** elija un estudiante y pulse Registrar sin tocar nada. La fecha y la hora son las del
+   sistema y están bloqueadas (RF2.6). Si está fuera del horario de clase, el sistema lo rechaza (RF2.5).
+   Si está dentro, el registro se acepta y el día de hoy pasa a la lista de clases: en el paso 8 habrá
+   una clase más que las que se indican ahí.
+7. **Modo corrección:** enciéndalo y, sobre un día de clase **ya pasado** (por ejemplo el lunes 14/12/2026),
+   muestre los tres casos con `2026001`: 08:11 se guarda como **Tardanza** (RF2.2), 07:59 se rechaza por
+   **fuera de horario** (RF2.5) y una fecha del próximo lunes se rechaza por **futura** (RF2.6). Un segundo
+   registro del mismo día también se rechaza (RF2.3).
+8. **La clase nueva cuenta para todos (RF4.6):** vuelva al Historial de `2026003` y pulse **Calcular
+   porcentaje**: ahora hay **16 clases pasadas** y el 14/12 figura como "Sin registro (cuenta como
+   ausencia)", así que baja a 75,00 % con 4 ausencias (No alcanza el mínimo). Regístrela como Presente
+   ese mismo 14/12 con el modo corrección y vuelva a calcular: 81,25 %, Regular.
 
-Datos de demostración de `seed_demo.py` (15 clases de lunes y miércoles, desde el 05/10/2026):
+Datos de demostración de `seed_demo.py` (15 clases de lunes y miércoles, desde el 05/10/2026; las 15
+fechas quedan en la lista de clases porque se registra asistencia en ellas):
 
 | Código | Estudiante | Presentes | Tardanzas | Justificadas | Ausencias | % | Condición y motivo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026001 | María José Choque Quispe | 13 | 1 | 0 | 1 | 90,00 | Regular: cumple la asistencia mínima |
 | 2026002 | Juan Carlos Mamani Pérez | 5 | 6 | 1 | 3 | 60,00 | No alcanza el mínimo: porcentaje bajo el mínimo (RF4.3) |
 | 2026003 | Lucía Fernández Ñuflo | 10 | 0 | 1 | 4 | 73,33 | No alcanza el mínimo: supera el máximo de faltas (RF4.5) |
-| 2026004 | Pedro Álvarez Rojas | 0 | 0 | 0 | 0 | 0,00 | Sin registros (RF4.2, RF3.3) |
+| 2026004 | Pedro Álvarez Rojas | 0 | 0 | 0 | 15 (las 15 sin registro) | 0,00 | No alcanza el mínimo: supera el máximo de faltas (RF4.1, RF4.6). Su historial: "Sin registros en el período" (RF3.3) |
 
 ## Pruebas y métricas
 
@@ -165,7 +201,7 @@ Las salidas de estos cuatro comandos están guardadas en [`docs/evidencias/`](do
 Cada prueba lleva en su nombre su ID y **todos** los requerimientos que verifica. Por ejemplo,
 `test_CN21_RF2_2_presente_a_las_0811_es_tardanza` es la prueba de caja negra CN21 y verifica RF2.2, y
 `test_CN70_RF2_7_RF2_5_RNF1_6_dia_sin_clase_no_se_puede_justificar` es CN70 y verifica tres requerimientos.
-Esa regla es la que permite comprobar la matriz de trazabilidad contra los nombres de las 119 funciones de
+Esa regla es la que permite comprobar la matriz de trazabilidad contra los nombres de las 134 funciones de
 prueba, y `tools/verificar_trazabilidad.py` lo hace solo, en los dos sentidos: lo que dicen los documentos
 tiene que estar en los nombres y al revés.
 
@@ -216,8 +252,8 @@ sca/
   persistencia.py      BaseDatos, RepositorioEstudiantes, RepositorioAsistencias
 tests/
   conftest.py                   base en memoria y dependencias inyectadas
-  test_caja_negra.py            CN01–CN50, CN57–CN61, CN64, CN66–CN76 y CN79 (servicios y base)
-  test_interfaz.py              CN51–CN56, CN62, CN63, CN65, CN77 y CN78, sobre la pantalla real (sin navegador)
+  test_caja_negra.py            CN01–CN50, CN57–CN61, CN64, CN66–CN76, CN79–CN85 (servicios y base)
+  test_interfaz.py              CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87, sobre la pantalla real (sin navegador)
   test_caja_blanca_registro.py  CB_R1–CB_R6 (un test por camino de registrar_asistencia)
   test_caja_blanca_calculo.py   CB_C1–CB_C8 (un test por camino de calcular_porcentaje)
   test_persistencia.py          restricciones de integridad de la base (RNF1, RNF2.3)
@@ -233,7 +269,7 @@ Ordenados por criterio de evaluación:
 
 | Criterio | Entregable | Ruta |
 | --- | --- | --- |
-| **Trazabilidad (40 %)** | Especificación: 19 RF, 9 RNF y 6 casos de uso con sus flujos (versión oficial) | [`docs/requerimientos.md`](docs/requerimientos.md) |
+| **Trazabilidad (40 %)** | Especificación: 20 RF, 9 RNF y 6 casos de uso con sus flujos (versión oficial) | [`docs/requerimientos.md`](docs/requerimientos.md) |
 | | Diagrama de casos de uso | [`docs/diagramas/casos_de_uso.puml`](docs/diagramas/casos_de_uso.puml) |
 | | Diagrama de clases, con y sin estereotipos de capa | [`docs/diagramas/clases_capas.puml`](docs/diagramas/clases_capas.puml), [`docs/diagramas/clases_simple.puml`](docs/diagramas/clases_simple.puml) |
 | | Matriz requerimiento → CU → clase → método → pruebas, con la traza inversa | [`docs/matriz_trazabilidad.md`](docs/matriz_trazabilidad.md) |

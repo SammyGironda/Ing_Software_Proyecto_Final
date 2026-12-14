@@ -19,13 +19,13 @@ from datetime import time
 DIAS_CLASE = ["lunes", "miercoles"]
 
 # Hora de inicio de la clase. Se puede registrar asistencia desde esta hora (incluida).
-HORA_INICIO_CLASE = time(8, 0)
+HORA_INICIO_CLASE = time(12, 0)
 
 # Hora de fin de la clase. Se puede registrar asistencia hasta esta hora (incluida).
-HORA_FIN_CLASE = time(10, 0)
+HORA_FIN_CLASE = time(14, 0)
 
-# Minutos de tolerancia después del inicio. Con 10: 08:10 es Presente y desde 08:11 es Tardanza.
-TOLERANCIA_MINUTOS = 10
+# Minutos de tolerancia después del inicio. Con 10: 12:10 es Presente y desde 12:11 es Tardanza.
+TOLERANCIA_MINUTOS = 60
 
 # ---------------------------------------------------------------------------
 # Cálculo del porcentaje (RF4.1, RF4.3, RF4.5)

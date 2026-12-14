@@ -30,7 +30,7 @@ rectangle "Sistema de Control de Asistencia (SCA)" {
 
   usecase "CU01\nRegistrar estudiante\n<size:10>RF1.1–RF1.4 · RNF1.1 · RNF1.5 · RNF2.1</size>" as CU01
 
-  usecase "CU02\nRegistrar asistencia\n<size:10>RF2.1–RF2.4 · RF2.6 · RNF1.2–RNF1.5</size>" as CU02
+  usecase "CU02\nRegistrar asistencia\n<size:10>RF2.1–RF2.4 · RF2.6 · RF4.6 · RNF1.2–RNF1.5</size>" as CU02
 
   usecase CU03 as "CU03
 Consultar historial
@@ -39,11 +39,11 @@ Consultar historial
 puntos de extensión:
 Ver porcentaje"
 
-  usecase "CU04\nCalcular porcentaje\nde asistencia\n<size:10>RF4.1–RF4.5 · RNF2.1</size>" as CU04
+  usecase "CU04\nCalcular porcentaje\nde asistencia\n<size:10>RF4.1–RF4.6 · RNF2.1</size>" as CU04
 
   usecase "CU05\nValidar horario de clase\n<size:10>RF2.5 · RNF1.6</size>" as CU05
 
-  usecase "CU06\nJustificar falta\n<size:10>RF2.7 · RNF1.2 · RNF1.4 · RNF1.5 · RNF2.1</size>" as CU06
+  usecase "CU06\nJustificar falta\n<size:10>RF2.7 · RF4.6 · RNF1.2 · RNF1.4 · RNF1.5 · RNF2.1</size>" as CU06
 }
 
 ' ---------- Actores ----------
@@ -65,6 +65,15 @@ note bottom of CU04
   CU05 tampoco: lo incluye CU02
 end note
 
+' ---------- La lista de clases pasadas ----------
+note right of CU02
+  Al guardar una asistencia, CU02 anota la
+  fecha en la lista de clases pasadas (RF4.6).
+  CU04 calcula el porcentaje sobre esas clases:
+  una clase sin registro del estudiante
+  cuenta como ausencia
+end note
+
 ' ---------- Justificar no pasa por el horario ----------
 note right of CU06
   CU06 NO incluye CU05: justificar una falta
@@ -72,7 +81,8 @@ note right of CU06
   llega después de la clase), así que se puede
   hacer cualquier día y a cualquier hora.
   De la fecha solo exige que no sea futura
-  y que haya sido día de clase (RF2.7)
+  y que haya sido día de clase (RF2.7).
+  Justificar no anota una clase (RF4.6)
 end note
 
 ' ---------- Disponibilidad ----------

@@ -5,12 +5,13 @@ aceptación de las secciones 3 (RF) y 4 (RNF) de `docs/requerimientos.md`. Está
 `tests/test_caja_negra.py`, una función por fila, con el ID en el nombre
 (por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`).
 
-Son **79 casos (CN01–CN79)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
+Son **87 casos (CN01–CN87)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
 real (`app.py`) con `streamlit.testing.v1.AppTest`, sin navegador, y están en `tests/test_interfaz.py`:
-CN51–CN56, CN62, CN63, CN65, CN77 y CN78. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son
+CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son
 las de RF2.6 y usan además un reloj simulado, así que no dependen de la hora a la que se corran las
 pruebas. CN66–CN79 son las de RF2.7 (justificar una falta): no necesitan reloj simulado porque la fecha
-de hoy entra al servicio como parámetro.
+de hoy entra al servicio como parámetro. CN80–CN87 son las de RF4.6 (la lista de clases pasadas y el
+porcentaje calculado sobre ellas).
 
 ## Técnicas
 
@@ -31,6 +32,9 @@ de hoy entra al servicio como parámetro.
 | Rango de fechas | Sin rango, desde ≤ hasta | desde > hasta | desde = hasta |
 | Porcentaje | ≥ 70 % → Regular | < 70 % → No alcanza | 70,00 % y 69,99 % |
 | Ausencias | ≤ 3 | > 3 → No alcanza | 3 y 4 faltas |
+| Clases pasadas del período (RF4.1, RF4.2) | Una o más: el porcentaje se calcula sobre ellas | Ninguna → 0 %, "Sin registros" | 0 clases (CN39 y el rango sin clases de CN82) |
+| Registro del estudiante en una clase (RF4.1) | Presente, Tardanza, Justificado o Ausente | Sin registro → cuenta como ausencia | — |
+| Registro que anota una clase (RF4.6) | Asistencia aceptada (dentro del horario de clase) | Rechazada (duplicada, fuera de horario, estudiante inexistente) o una justificación: no anota | Mismo día con 3 estudiantes (una sola clase) |
 | Fecha y hora del registro (RF2.6) | Hoy, o una fecha y hora ya pasadas | Fecha futura; hora futura del día de hoy | Hoy 08:00 (pasada) y hoy 09:00 (futura) siendo las 08:05 |
 | Fecha a justificar (RF2.7) | Un día de clase de hoy o anterior | Fecha futura; día que no fue de clase | Hoy y mañana; martes (sin clase) |
 | Registro a justificar (RF2.7) | Ausente, o ningún registro ese día | Presente, Tardanza o ya Justificado | — |
@@ -41,6 +45,9 @@ de hoy entra al servicio como parámetro.
 Datos comunes: lunes 14/12/2026 y miércoles 16/12/2026 son días de clase; el martes 15/12/2026 no lo es.
 El estudiante de prueba es "1234567" (Ana María Quispe Mamani). Hora por defecto del registro: 08:05.
 P = Presente, T = Tardanza, J = Justificado, A = Ausente.
+En CN36, CN37 y CN39–CN45, que prueban la fórmula y sus límites directamente sobre la calculadora, hay
+una clase pasada por registro, así que ninguna clase queda sin registro. Las clases sin registro se
+prueban en CN81 y CN82.
 
 | ID | Requerimiento | Técnica | Entrada | Resultado esperado |
 | --- | --- | --- | --- | --- |
@@ -79,13 +86,13 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN33 | RF3.2 | VL | Mismos registros; rango del 14 al 14 | Solo el 14 |
 | CN34 | RF3.2 | PE | Rango del 16 al 14 (invertido) | `RangoFechasInvalido` |
 | CN35 | RF3.3 | PE | Estudiante sin registros; rango del 21 al 31/12 sin registros | Lista vacía, sin error (*) |
-| CN36 | RF4.1 | PE | 2 P + 1 T + 1 J | (2 + 1 + 0,5) ÷ 4 = 87,5 % |
+| CN36 | RF4.1 | PE | 2 P + 1 T + 1 J (4 clases) | (2 + 1 + 0,5) ÷ 4 = 87,5 % |
 | CN37 | RF4.1 | PE | 2 P + 1 A | 66,67 % (66,666… redondeado a 2 decimales) |
-| CN38 | RF4.1 | PE | P el 7, A el 9, P el 14, T el 16/12; porcentaje con rango del 14 al 16 | Sin rango: 4 registros, 62,5 %. Con rango: 2 registros, 75 %, Regular |
-| CN39 | RF4.2 | PE | Sin registros | 0 %, "Sin registros", total 0, sin error |
+| CN38 | RF4.1 | PE | P el 7, A el 9, P el 14, T el 16/12 (registrados en clase); porcentaje con rango del 14 al 16 | Sin rango: 4 clases, 62,5 %. Con rango: 2 clases, 75 %, Regular |
+| CN39 | RF4.2 | PE | Ninguna clase en el período (0 clases, ningún registro) | 0 %, "Sin registros", motivo "No hubo clases en el período", total 0, sin error |
 | CN40 | RF4.3 | VL | 6 P + 2 T + 2 A | 70,00 %, Regular, "Cumple la asistencia mínima" |
 | CN41 | RF4.3 | VL | 1999 P + 3001 T (5000 registros) | 69,99 %, No alcanza el mínimo, "Porcentaje bajo el mínimo" |
-| CN42 | RF4.4 | PE | 3 P + 2 T + 1 J + 4 A | Desglose: 3 presentes, 2 tardanzas, 1 justificado, 4 ausencias, total 10 |
+| CN42 | RF4.4 | PE | 3 P + 2 T + 1 J + 4 A (10 clases) | Desglose: 3 presentes, 2 tardanzas, 1 justificado, 4 ausencias, 10 clases pasadas, 0 sin registro |
 | CN43 | RF4.5 | VL | 9 P + 3 A (3 faltas) | 75 %, Regular |
 | CN44 | RF4.5 | VL | 12 P + 4 A (4 faltas y más de 70 %) | 75 %, No alcanza el mínimo, "Supera el máximo de faltas" |
 | CN45 | RF4.5 | PE | 2 P + 4 T + 4 J | 0 ausencias, 80 %, Regular (tardanzas y justificadas no son falta) |
@@ -106,7 +113,7 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN60 | RNF1.1, RF1.2 | PE, VL | SQL directo, saltándose los servicios: código `NULL`, vacío, "abc" y "12345" | La base rechaza los cuatro (`IntegrityError`) y la tabla queda vacía |
 | CN61 | RNF1.4 | PE, VL | SQL directo: fecha "hoy", "14/12/2026" y "2026-02-31"; hora "25:99" y "08:00" (sin segundos) | El CHECK de formato ISO rechaza los cinco y la tabla queda vacía |
 | CN62 | RF3.1, RNF1.4 | PE | Interfaz: una fila guardada con la fecha dañada y se abre la pestaña Historial | Error en español en pantalla ("registro dañado"), sin traceback |
-| CN63 | RF4.4, RF4.5 | PE | Interfaz, pestaña Historial: 10 Presentes y 4 Ausencias, botón Calcular porcentaje | En pantalla: 71,43 %, el desglose por estado y el motivo "Supera el máximo de faltas" |
+| CN63 | RF4.4, RF4.5 | PE | Interfaz, pestaña Historial: 10 Presentes y 4 Ausencias registrados en clase, botón Calcular porcentaje | En pantalla: 71,43 %, el desglose por estado, 14 clases pasadas y el motivo "Supera el máximo de faltas" |
 | CN64 | RF1.1, RF1.2 | PE | Código "  1234567  ", nombres "  José   María ", apellidos "De    la   Cruz" | Se guardan normalizados: "1234567", "José María", "De la Cruz" |
 | CN65 | RF1.1 | PE | Interfaz: un registro correcto y se miran los campos del formulario | Los tres campos quedan vacíos, listos para el siguiente estudiante |
 | CN66 | RF2.7 | PE | Ausente del lunes 07/12; se justifica con "Certificado médico" (hoy: lunes 14/12) | Pasa a Justificado, guarda el motivo y conserva su hora de llegada |
@@ -119,15 +126,23 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN73 | RF2.7 | PE | Motivo "" y motivo "   " (solo espacios) | `DatosInvalidos` "Motivo: es obligatorio"; no se guarda nada |
 | CN74 | RF2.7 | VL | Motivo de 2, 3, 200 y 201 caracteres | 3 y 200 se aceptan; 2 y 201 dan `DatosInvalidos` "entre 3 y 200 caracteres" |
 | CN75 | RF2.7, RNF2.1 | PE | Domingo 20/12 a las 23:00: registrar asistencia y justificar el lunes 14/12 | Registrar asistencia da `FueraDeHorario`, pero la justificación se guarda igual |
-| CN76 | RF2.7, RF4.1, RF4.3, RF4.5 | PE | Punta a punta: 12 Presentes y 4 Ausencias; se justifica una ausencia | Antes: 75 %, 4 ausencias, No alcanza el mínimo ("Supera el máximo de faltas"). Después: 81,25 %, 3 ausencias, 1 justificado, **Regular** |
+| CN76 | RF2.7, RF4.1, RF4.3, RF4.5 | PE | Punta a punta: 12 Presentes y 4 Ausencias registrados en clase (16 clases); se justifica una ausencia | Antes: 75 %, 4 ausencias, No alcanza el mínimo ("Supera el máximo de faltas"). Después: 81,25 %, 3 ausencias, 1 justificado, **Regular** |
 | CN77 | RF2.7, RF3.1 | PE | Interfaz, pestaña Justificar: ausencia del lunes 07/12 y motivo "Certificado médico" | Confirmación en pantalla, el registro queda Justificado y el motivo aparece en la columna Motivo del historial |
 | CN78 | RF2.7 | PE | Interfaz, pestaña Justificar: martes 08/12 (día sin clase) | Error en español "no fue día de clase", ninguna confirmación y no se guarda nada |
 | CN79 | RF2.7, RF3.1 | PE | Motivo `'; DROP TABLE asistencias;--` | Se guarda como texto literal (consulta parametrizada), la tabla `asistencias` sigue intacta y el historial devuelve el motivo igual |
+| CN80 | RF4.6 | PE, VL | Tres estudiantes registrados el lunes 14/12 y uno (Ausente) el miércoles 16/12 | Lista de clases: 14/12 y 16/12, una sola vez cada fecha, de la más antigua a la más reciente |
+| CN81 | RF4.1, RF4.4 | PE | Ana registrada el 7, 9, 14 y 16/12; Luis solo el 7 y el 14 (P) | Luis: 4 clases pasadas, 2 presentes, 2 ausencias (las 2 sin registro), 50 %, "Porcentaje bajo el mínimo". Ana: 100 %, ninguna sin registro |
+| CN82 | RF4.2, RF4.5 | PE | Luis sin ningún registro; hubo 4 clases (las de Ana). Después, rango del 01 al 06/12 | 0 %, 4 ausencias sin registro, No alcanza el mínimo, "Supera el máximo de faltas" (no "Sin registros"). En el rango sin clases: "Sin registros", "No hubo clases en el período" |
+| CN83 | RF4.6, RF2.7 | PE | Se justifica el lunes 07/12 sin que nadie haya registrado asistencia ese día; después se registra a Luis ese lunes | Antes: la lista de clases está vacía y el porcentaje da "Sin registros" (el Justificado está en el historial pero no cuenta). Después: lista [07/12] y Ana tiene 100 %, 1 justificado, 1 clase |
+| CN84 | RF4.6 | PE | Un registro aceptado el lunes 14/12; después un duplicado, un martes, un miércoles a las 07:59 y un código inexistente | Los cuatro se rechazan y la lista de clases sigue siendo solo [14/12] |
+| CN85 | RF4.6, RF3.2 | PE, VL | Clases el 7, 9, 14 y 16/12; rangos del 9 al 14, del 14 al 14 y del 16 al 14 | [09/12, 14/12]; [14/12]; `RangoFechasInvalido` |
+| CN86 | RF4.4, RF4.6 | PE | Interfaz, pestaña Historial: clases el 07, 09 y 14/12; Ana tiene P el 07 y el 14, el 09 solo se registró a Luis | 66,67 %, "Clases pasadas" 3, "Ausencias" 1, la leyenda "1 clase(s) pasada(s) sin registro" y la lista de clases con "Sin registro (cuenta como ausencia)" el 09/12 |
+| CN87 | RF2.7, RF4.6 | PE | Interfaz, pestaña Justificar: el miércoles 09/12 (nadie registró asistencia) y después la ausencia del lunes 07/12 (clase de la lista) | El 09/12 se guarda con un aviso: "todavía no figura en la lista de clases". El 07/12 se justifica sin aviso |
 
 (*) RF3.3: el texto "Sin registros en el período" lo muestra la interfaz (`pantalla_historial()`).
 CN35 verifica que el servicio devuelve una lista vacía sin error; CN51 verifica el texto en la pantalla.
 
-Las pruebas de pantalla (CN51–CN56, CN62, CN63, CN65, CN77 y CN78) usan `streamlit.testing.v1.AppTest`, que ejecuta
+Las pruebas de pantalla (CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87) usan `streamlit.testing.v1.AppTest`, que ejecuta
 `app.py` sin navegador, sobre una base temporal: la prueba reemplaza `config.RUTA_BD` solo mientras dura,
 así nunca se toca `data/asistencia.db`. Las de RF2.6 reemplazan además `datetime.now()` por un reloj
 simulado, sin tocar `app.py`.
@@ -158,15 +173,16 @@ filas de los IDs que lleva su nombre, y en ninguna otra.
 | RF2.4 | CN24 |
 | RF2.5 | CN25–CN30, CN70 |
 | RF2.6 | CN53–CN56 |
-| RF2.7 | CN66–CN79 |
+| RF2.7 | CN66–CN79, CN83, CN87 |
 | RF3.1 | CN31, CN62, CN77, CN79 |
-| RF3.2 | CN32–CN34 |
+| RF3.2 | CN32–CN34, CN85 |
 | RF3.3 | **CN51** (pantalla), CN35 (servicio) |
-| RF4.1 | CN36–CN38, CN76 |
-| RF4.2 | CN39 |
+| RF4.1 | CN36–CN38, CN76, CN81 |
+| RF4.2 | CN39, CN82 |
 | RF4.3 | CN40, CN41, CN76 |
-| RF4.4 | CN42, CN63 |
-| RF4.5 | CN43–CN45, CN63, CN76 |
+| RF4.4 | CN42, CN63, CN81, CN86 |
+| RF4.5 | CN43–CN45, CN63, CN76, CN82 |
+| RF4.6 | CN80, CN83–CN87 (y `test_persistencia.py`) |
 | RNF1.1 | CN15, CN57, CN60 (y `test_persistencia.py`) |
 | RNF1.2 | CN22, CN58 (y `test_persistencia.py`) |
 | RNF1.3 | CN24, CN59 (y `test_persistencia.py`) |

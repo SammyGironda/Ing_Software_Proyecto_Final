@@ -1,4 +1,5 @@
-"""Pruebas de caja negra (CN01 a CN79; CN51 a CN56, CN62, CN63, CN65, CN77 y CN78 están en test_interfaz.py).
+"""Pruebas de caja negra (CN01 a CN87; CN51 a CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87
+están en test_interfaz.py).
 
 Salen de los criterios de aceptación de las secciones 3 y 4 de docs/requerimientos.md,
 sin mirar el código: partición de equivalencia (PE) y valores límite (VL).
@@ -52,6 +53,16 @@ def _lista(presentes=0, tardanzas=0, justificados=0, ausentes=0):
         RegistroAsistencia("1234567", inicio + timedelta(days=i), time(8, 0), estado)
         for i, estado in enumerate(estados)
     ]
+
+
+def _calcular(calculadora, **cantidades):
+    """Calcula el porcentaje de una lista armada con _lista(), con una clase por registro.
+
+    Así ninguna clase queda sin registro y el total de clases pasadas es el de registros:
+    estas pruebas verifican la fórmula y los límites, no la lista de clases (RF4.6).
+    """
+    registros = _lista(**cantidades)
+    return calculadora.calcular_porcentaje(registros, total_clases=len(registros))
 
 
 def _registrar(servicio, codigo, fecha=LUNES, hora=time(8, 5), estado=P):
@@ -340,19 +351,19 @@ def test_CN35_RF3_3_periodo_sin_registros_devuelve_lista_vacia(servicio_asistenc
 
 # ===================================================================== RF4 — Calcular porcentaje
 def test_CN36_RF4_1_formula_del_porcentaje(calculadora):
-    """(2 presentes + 1 justificado + 0,5 × 1 tardanza) / 4 × 100 = 87,5 %."""
-    resultado = calculadora.calcular_porcentaje(_lista(presentes=2, tardanzas=1, justificados=1))
+    """(2 presentes + 1 justificado + 0,5 × 1 tardanza) / 4 clases × 100 = 87,5 %."""
+    resultado = _calcular(calculadora, presentes=2, tardanzas=1, justificados=1)
     assert resultado.porcentaje == 87.5
 
 
 def test_CN37_RF4_1_porcentaje_redondeado_a_2_decimales(calculadora):
     """2 de 3 = 66,666... se redondea a 66,67."""
-    resultado = calculadora.calcular_porcentaje(_lista(presentes=2, ausentes=1))
+    resultado = _calcular(calculadora, presentes=2, ausentes=1)
     assert resultado.porcentaje == 66.67
 
 
-def test_CN38_RF4_1_porcentaje_sobre_los_registros_consultados(servicio_asistencia, estudiante):
-    """De punta a punta: el porcentaje usa solo los registros del rango consultado."""
+def test_CN38_RF4_1_porcentaje_sobre_las_clases_del_periodo(servicio_asistencia, estudiante):
+    """De punta a punta: el porcentaje usa solo las clases (y los registros) del rango consultado."""
     codigo = estudiante.codigo
     _registrar(servicio_asistencia, codigo, LUNES_07, time(8, 5), P)
     _registrar(servicio_asistencia, codigo, MIERCOLES_09, time(8, 5), A)
@@ -367,17 +378,18 @@ def test_CN38_RF4_1_porcentaje_sobre_los_registros_consultados(servicio_asistenc
     assert rango.condicion is CondicionAsistencia.REGULAR
 
 
-def test_CN39_RF4_2_sin_registros_da_cero_sin_error(calculadora):
-    """Sin registros: 0 % y condición "Sin registros", sin dividir entre cero."""
-    resultado = calculadora.calcular_porcentaje([])
+def test_CN39_RF4_2_sin_clases_da_cero_sin_error(calculadora):
+    """Ninguna clase en el período: 0 % y condición "Sin registros", sin dividir entre cero."""
+    resultado = calculadora.calcular_porcentaje([], total_clases=0)
     assert resultado.porcentaje == 0.0
     assert resultado.condicion is CondicionAsistencia.SIN_REGISTROS
+    assert resultado.motivo == "No hubo clases en el período"
     assert resultado.total == 0
 
 
 def test_CN40_RF4_3_setenta_por_ciento_es_regular(calculadora):
     """Límite: (6 + 0,5 × 2) / 10 = 70,00 % ya es Regular, con su motivo."""
-    resultado = calculadora.calcular_porcentaje(_lista(presentes=6, tardanzas=2, ausentes=2))
+    resultado = _calcular(calculadora, presentes=6, tardanzas=2, ausentes=2)
     assert resultado.porcentaje == 70.0
     assert resultado.condicion is CondicionAsistencia.REGULAR
     assert resultado.motivo == "Cumple la asistencia mínima"
@@ -385,7 +397,7 @@ def test_CN40_RF4_3_setenta_por_ciento_es_regular(calculadora):
 
 def test_CN41_RF4_3_sesenta_y_nueve_noventa_y_nueve_no_alcanza(calculadora):
     """Límite - 0,01: (1999 + 0,5 × 3001) / 5000 = 69,99 % no alcanza el mínimo."""
-    resultado = calculadora.calcular_porcentaje(_lista(presentes=1999, tardanzas=3001))
+    resultado = _calcular(calculadora, presentes=1999, tardanzas=3001)
     assert resultado.porcentaje == 69.99
     assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
     assert resultado.motivo == "Porcentaje bajo el mínimo"
@@ -393,9 +405,7 @@ def test_CN41_RF4_3_sesenta_y_nueve_noventa_y_nueve_no_alcanza(calculadora):
 
 def test_CN42_RF4_4_desglose_por_estado(calculadora):
     """Se informan las cantidades de presentes, tardanzas, justificados y ausencias."""
-    resultado = calculadora.calcular_porcentaje(
-        _lista(presentes=3, tardanzas=2, justificados=1, ausentes=4)
-    )
+    resultado = _calcular(calculadora, presentes=3, tardanzas=2, justificados=1, ausentes=4)
     desglose = (
         resultado.presentes,
         resultado.tardanzas,
@@ -404,18 +414,19 @@ def test_CN42_RF4_4_desglose_por_estado(calculadora):
         resultado.total,
     )
     assert desglose == (3, 2, 1, 4, 10)
+    assert resultado.sin_registro == 0  # una clase por registro: ninguna sin registro
 
 
 def test_CN43_RF4_5_tres_faltas_sigue_regular(calculadora):
     """Límite: con 3 faltas y 75 % el estudiante sigue Regular."""
-    resultado = calculadora.calcular_porcentaje(_lista(presentes=9, ausentes=3))
+    resultado = _calcular(calculadora, presentes=9, ausentes=3)
     assert resultado.porcentaje == 75.0
     assert resultado.condicion is CondicionAsistencia.REGULAR
 
 
 def test_CN44_RF4_5_cuatro_faltas_con_mas_de_70_no_alcanza(calculadora):
     """Límite + 1: con 4 faltas no alcanza el mínimo aunque tenga 75 %, y se indica el motivo."""
-    resultado = calculadora.calcular_porcentaje(_lista(presentes=12, ausentes=4))
+    resultado = _calcular(calculadora, presentes=12, ausentes=4)
     assert resultado.porcentaje == 75.0
     assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
     assert resultado.motivo == "Supera el máximo de faltas"
@@ -423,9 +434,7 @@ def test_CN44_RF4_5_cuatro_faltas_con_mas_de_70_no_alcanza(calculadora):
 
 def test_CN45_RF4_5_tardanzas_y_justificadas_no_son_falta(calculadora):
     """4 tardanzas y 4 justificadas no cuentan como faltas: 0 ausencias, 80 %, Regular."""
-    resultado = calculadora.calcular_porcentaje(
-        _lista(presentes=2, tardanzas=4, justificados=4)
-    )
+    resultado = _calcular(calculadora, presentes=2, tardanzas=4, justificados=4)
     assert resultado.ausencias == 0
     assert resultado.porcentaje == 80.0
     assert resultado.condicion is CondicionAsistencia.REGULAR
@@ -767,11 +776,17 @@ def test_CN75_RF2_7_RNF2_1_justificar_un_domingo_a_las_2300_funciona(
 def test_CN76_RF2_7_RF4_1_RF4_3_RF4_5_justificar_una_falta_pasa_de_no_alcanza_a_regular(
     servicio_asistencia, repo_asistencias, estudiante
 ):
-    """Punta a punta: 12 Presentes y 4 Ausencias; al justificar una falta, queda Regular."""
+    """Punta a punta: 12 Presentes y 4 Ausencias; al justificar una falta, queda Regular.
+
+    Cada registro se guarda como en clase (anotando su fecha en la lista de clases, RF4.6),
+    así hay 16 clases pasadas.
+    """
     fechas = _fechas_de_clase(16)
     for numero, fecha in enumerate(fechas):
         estado = P if numero < 12 else A
-        repo_asistencias.guardar(RegistroAsistencia("1234567", fecha, time(8, 0), estado))
+        repo_asistencias.guardar(
+            RegistroAsistencia("1234567", fecha, time(8, 0), estado), anotar_clase=True
+        )
 
     antes = servicio_asistencia.obtener_porcentaje("1234567")
     assert antes.porcentaje == 75.0
@@ -782,7 +797,7 @@ def test_CN76_RF2_7_RF4_1_RF4_3_RF4_5_justificar_una_falta_pasa_de_no_alcanza_a_
     servicio_asistencia.justificar_falta("1234567", fechas[12], MOTIVO, hoy=LUNES)
 
     despues = servicio_asistencia.obtener_porcentaje("1234567")
-    assert despues.porcentaje == 81.25  # (12 + 1 justificada) / 16
+    assert despues.porcentaje == 81.25  # (12 + 1 justificada) / 16 clases
     assert despues.ausencias == 3
     assert despues.justificados == 1
     assert despues.condicion is CondicionAsistencia.REGULAR
@@ -807,3 +822,121 @@ def test_CN79_RF2_7_RF3_1_motivo_con_sql_se_guarda_como_texto(
     [guardado] = servicio_asistencia.consultar_historial("1234567")
     assert guardado.motivo == ataque
     assert len(repo_asistencias.listar_por_estudiante("1234567")) == 1
+
+
+# ============================================== RF4.6 — La lista de clases pasadas
+# Una clase pasada es una fecha en la que se registró la asistencia de al menos un estudiante
+# dentro del horario de clase. El porcentaje se calcula sobre esas clases: una clase en la que
+# el estudiante no tiene registro cuenta como ausencia.
+def _otro_estudiante(servicio_estudiantes, codigo="7654321"):
+    """Registra a otro estudiante (por defecto, Luis Pérez) y devuelve su código."""
+    servicio_estudiantes.registrar_estudiante(codigo, "Luis", "Pérez")
+    return codigo
+
+
+def test_CN80_RF4_6_cada_fecha_con_asistencia_se_anota_una_sola_vez(
+    servicio_estudiantes, servicio_asistencia, estudiante
+):
+    """Tres estudiantes el lunes 14 y uno el miércoles 16: la lista tiene 2 clases, en orden."""
+    luis = _otro_estudiante(servicio_estudiantes)
+    rosa = _otro_estudiante(servicio_estudiantes, "1112223")
+    assert servicio_asistencia.listar_clases() == []
+
+    for codigo in (estudiante.codigo, luis, rosa):
+        _registrar(servicio_asistencia, codigo, LUNES)
+    _registrar(servicio_asistencia, luis, MIERCOLES, estado=A)  # un Ausente también es clase
+
+    assert servicio_asistencia.listar_clases() == [LUNES, MIERCOLES]
+
+
+def test_CN81_RF4_1_RF4_4_clase_sin_registro_cuenta_como_ausencia(
+    servicio_estudiantes, servicio_asistencia, estudiante
+):
+    """Hubo 4 clases; Luis solo tiene registro en 2: su porcentaje es 2 de 4, con 2 ausencias."""
+    luis = _otro_estudiante(servicio_estudiantes)
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)  # 7, 9, 14 y 16/12
+    _registrar(servicio_asistencia, luis, LUNES_07)
+    _registrar(servicio_asistencia, luis, LUNES)
+
+    resultado = servicio_asistencia.obtener_porcentaje(luis)
+
+    assert resultado.porcentaje == 50.0
+    assert (resultado.presentes, resultado.ausencias, resultado.total) == (2, 2, 4)
+    assert resultado.sin_registro == 2
+    assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
+    assert resultado.motivo == "Porcentaje bajo el mínimo"
+    # Ana estuvo en las 4 clases: 100 %, ninguna sin registro
+    ana = servicio_asistencia.obtener_porcentaje(estudiante.codigo)
+    assert (ana.porcentaje, ana.total, ana.sin_registro) == (100.0, 4, 0)
+
+
+def test_CN82_RF4_2_RF4_5_sin_registros_con_clases_pasadas_no_alcanza(
+    servicio_estudiantes, servicio_asistencia, estudiante
+):
+    """Luis no tiene ningún registro, pero hubo 4 clases: 0 %, 4 ausencias, supera el máximo.
+
+    No es "Sin registros": esa condición queda para un período en el que no hubo clases.
+    """
+    luis = _otro_estudiante(servicio_estudiantes)
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)
+
+    resultado = servicio_asistencia.obtener_porcentaje(luis)
+
+    assert resultado.porcentaje == 0.0
+    assert (resultado.ausencias, resultado.total, resultado.sin_registro) == (4, 4, 4)
+    assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
+    assert resultado.motivo == "Supera el máximo de faltas"
+    # Antes de la primera clase sí es "Sin registros": no hubo ninguna clase en ese período
+    antes = servicio_asistencia.obtener_porcentaje(luis, date(2026, 12, 1), date(2026, 12, 6))
+    assert antes.condicion is CondicionAsistencia.SIN_REGISTROS
+    assert antes.motivo == "No hubo clases en el período"
+
+
+def test_CN83_RF4_6_RF2_7_justificar_no_anota_una_clase(
+    servicio_estudiantes, servicio_asistencia, estudiante
+):
+    """Justificar el lunes 07 sin que nadie haya registrado asistencia ese día no crea una clase.
+
+    La justificación queda guardada, pero no entra al porcentaje hasta que ese lunes esté en
+    la lista de clases; cuando el docente registra a otro estudiante ese día, sí cuenta.
+    """
+    servicio_asistencia.justificar_falta(estudiante.codigo, LUNES_07, MOTIVO, hoy=LUNES)
+
+    assert servicio_asistencia.listar_clases() == []
+    assert len(servicio_asistencia.consultar_historial(estudiante.codigo)) == 1
+    antes = servicio_asistencia.obtener_porcentaje(estudiante.codigo)
+    assert antes.condicion is CondicionAsistencia.SIN_REGISTROS
+    assert antes.justificados == 0
+
+    luis = _otro_estudiante(servicio_estudiantes)
+    _registrar(servicio_asistencia, luis, LUNES_07)
+
+    assert servicio_asistencia.listar_clases() == [LUNES_07]
+    despues = servicio_asistencia.obtener_porcentaje(estudiante.codigo)
+    assert (despues.porcentaje, despues.justificados, despues.total) == (100.0, 1, 1)
+
+
+def test_CN84_RF4_6_registro_rechazado_no_anota_clase(servicio_asistencia, estudiante):
+    """Solo un registro aceptado (dentro del horario de clase) anota la clase."""
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES)
+
+    with pytest.raises(AsistenciaDuplicada):
+        _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(9, 0), A)
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, MARTES)  # día sin clase
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, MIERCOLES, time(7, 59))
+    with pytest.raises(EstudianteNoEncontrado):
+        _registrar(servicio_asistencia, "9999999", MIERCOLES)
+
+    assert servicio_asistencia.listar_clases() == [LUNES]
+
+
+def test_CN85_RF4_6_RF3_2_lista_de_clases_filtrada_por_rango(servicio_asistencia, estudiante):
+    """Con rango salen solo las clases dentro de él (extremos incluidos); invertido se rechaza."""
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)  # 7, 9, 14 y 16/12
+
+    assert servicio_asistencia.listar_clases(MIERCOLES_09, LUNES) == [MIERCOLES_09, LUNES]
+    assert servicio_asistencia.listar_clases(LUNES, LUNES) == [LUNES]
+    with pytest.raises(RangoFechasInvalido):
+        servicio_asistencia.listar_clases(MIERCOLES, LUNES)

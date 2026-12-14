@@ -1,6 +1,6 @@
 """Capa de control: servicios que ejecutan los casos de uso.
 
-Clases: ServicioEstudiantes (CU01) y ServicioAsistencia (CU02, CU03, CU04)
+Clases: ServicioEstudiantes (CU01) y ServicioAsistencia (CU02, CU03, CU04, CU06)
 (ver docs/diagramas/clases_capas.puml, paquete "Control").
 ★ ServicioAsistencia.registrar_asistencia() es el módulo 1 de McCabe: V(G) = 6.
 ServicioAsistencia.justificar_falta() (CU06, RF2.7) NO es módulo ★, aunque su V(G) también
@@ -117,7 +117,7 @@ class ServicioAsistencia:
     Solo registrar_asistencia() valida el horario de clase; las consultas y la
     justificación de faltas funcionan a cualquier hora y cualquier día (RNF2.1, RF2.7).
 
-    Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RF2.7, RF3.1, RF3.2, RF4.1-RF4.5,
+    Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RF2.7, RF3.1, RF3.2, RF4.1-RF4.6,
     RNF1.6, RNF2.1
     """
 
@@ -144,7 +144,7 @@ class ServicioAsistencia:
 
         Módulo McCabe 1: 5 decisiones (D1-D5), V(G) = 6.
 
-        Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RNF1.6
+        Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RF4.6, RNF1.6
         """
         estudiante = self._repo_estudiantes.buscar_por_codigo(codigo)
         # D1: el estudiante no existe (RF2.4)
@@ -165,14 +165,14 @@ class ServicioAsistencia:
             if self._horario.es_tardanza(hora_llegada):
                 estado = EstadoAsistencia.TARDANZA
 
-        # Guarda y devuelve el registro con su id (RF2.1)
+        # Guarda el registro y anota la fecha en la lista de clases (RF2.1, RF4.6)
         registro = RegistroAsistencia(
             codigo_estudiante=codigo,
             fecha=fecha,
             hora_llegada=hora_llegada,
             estado=estado,
         )
-        return self._repo_asistencias.guardar(registro)
+        return self._repo_asistencias.guardar(registro, anotar_clase=True)
 
     def justificar_falta(
         self,
@@ -187,6 +187,10 @@ class ServicioAsistencia:
         cualquier día, así que NO se valida el horario de clase (RF2.5 no aplica). Lo único que
         se exige de la fecha es que no sea futura y que haya sido día de clase.
 
+        Justificar NO anota una clase en la lista de clases (RF4.6): solo tomar asistencia lo
+        hace. Si nadie registró asistencia esa fecha, la justificación queda guardada, pero
+        entra al porcentaje recién cuando esa fecha sea una clase de la lista.
+
         Si el estudiante ya tiene un registro AUSENTE en esa fecha, pasa a JUSTIFICADO con su
         motivo. Si no tiene ningún registro, se crea uno JUSTIFICADO con la hora de inicio de la
         clase (la justificación cubre la sesión completa). Si el registro es Presente, Tardanza o
@@ -194,7 +198,7 @@ class ServicioAsistencia:
 
         `hoy` llega como parámetro: la lógica nunca lee el reloj (solo app.py lo hace).
 
-        Cubre: RF2.7
+        Cubre: RF2.7, RF4.6
         """
         motivo = _normalizar_espacios(motivo)
         _validar_motivo(motivo)
@@ -254,9 +258,35 @@ class ServicioAsistencia:
         desde: Optional[date] = None,
         hasta: Optional[date] = None,
     ) -> ResultadoAsistencia:
-        """Calcula el porcentaje sobre los mismos registros que muestra el historial.
+        """Calcula el porcentaje del estudiante sobre las clases pasadas del período.
 
-        Cubre: RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RNF2.1
+        El total es la cantidad de fechas de la lista de clases (RF4.6) dentro del rango; una
+        clase sin registro del estudiante cuenta como ausencia. Solo entran al cálculo los
+        registros de fechas que están en esa lista: una falta justificada de un día en que
+        nadie registró asistencia no es una clase, así que no suma ni resta.
+
+        Cubre: RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RF4.6, RNF2.1
         """
         registros = self.consultar_historial(codigo, desde, hasta)
-        return self._calculadora.calcular_porcentaje(registros)
+        clases = self.listar_clases(desde, hasta)
+        fechas_de_clase = set(clases)
+        registros_de_clase = [r for r in registros if r.fecha in fechas_de_clase]
+        return self._calculadora.calcular_porcentaje(registros_de_clase, len(clases))
+
+    def listar_clases(
+        self,
+        desde: Optional[date] = None,
+        hasta: Optional[date] = None,
+    ) -> list[date]:
+        """Devuelve la lista de clases pasadas, de la más antigua a la más reciente.
+
+        Una clase pasada es una fecha en la que se registró la asistencia de al menos un
+        estudiante dentro del horario de clase (registrar_asistencia() la anota al guardar).
+        El rango es opcional; si "desde" es posterior a "hasta", lanza RangoFechasInvalido.
+        Funciona a cualquier hora (RNF2.1).
+
+        Cubre: RF4.6, RNF2.1
+        """
+        if desde is not None and hasta is not None and desde > hasta:
+            raise RangoFechasInvalido()
+        return self._repo_asistencias.listar_clases(desde, hasta)
