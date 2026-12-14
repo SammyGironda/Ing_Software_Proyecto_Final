@@ -1,0 +1,36 @@
+"""Verifica que config.py tenga los valores documentados en la sección 2 de docs/requerimientos.md.
+
+Las pruebas CN y CB inyectan los valores de la especificación (ver conftest.py), así que
+no fallan si se cambia config.py. Esta es la única prueba que avisa cuando config.py se
+aparta de lo documentado: si el cambio es a propósito, hay que actualizar también la
+especificación.
+"""
+
+from datetime import time
+
+import config
+
+
+def test_config_coincide_con_especificacion():
+    """Cada parámetro de config.py tiene el valor de la sección 2 de la especificación."""
+    # Días y horario de la clase (RF2.2, RF2.5, RNF1.6)
+    assert config.DIAS_CLASE == ["lunes", "miercoles"]
+    assert config.HORA_INICIO_CLASE == time(8, 0)
+    assert config.HORA_FIN_CLASE == time(10, 0)
+    assert config.TOLERANCIA_MINUTOS == 10
+    # Cálculo del porcentaje (RF4.1, RF4.3, RF4.5)
+    assert config.PESO_TARDANZA == 0.5
+    assert config.PESO_JUSTIFICADA == 1.0
+    assert config.UMBRAL_MINIMO == 70.0
+    assert config.MAX_FALTAS == 3
+    # Formato de los datos del estudiante (RF1.2)
+    assert config.CODIGO_MIN_DIGITOS == 6
+    assert config.CODIGO_MAX_DIGITOS == 10
+    assert config.NOMBRE_MIN == 2
+    assert config.NOMBRE_MAX == 50
+    # Horario académico, solo informativo (RNF2.1)
+    assert config.HORARIO_ACADEMICO == {
+        "dias": ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado"],
+        "hora_inicio": time(7, 0),
+        "hora_fin": time(22, 0),
+    }

@@ -1,0 +1,26 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.9, pytest-9.2.0, pluggy-1.7.0
+rootdir: D:\DOCUMENTOS\Desktop\UMSA\8th-Semester\Ing-Web\ProyectoFinal\control_asistencia
+configfile: pytest.ini
+plugins: anyio-4.16.0, cov-7.1.0
+collected 14 items
+
+tests\test_caja_blanca_registro.py ......                                [ 42%]
+tests\test_caja_blanca_calculo.py ........                               [100%]
+
+=============================== tests coverage ================================
+_______________ coverage: platform win32, python 3.12.9-final-0 _______________
+
+Name                  Stmts   Miss Branch BrPart  Cover   Missing
+-----------------------------------------------------------------
+sca\__init__.py           0      0      0      0   100%
+sca\calculadora.py       39      0     14      0   100%
+sca\excepciones.py       18      0      0      0   100%
+sca\horario.py           30      2      4      1    91%   62-63
+sca\modelo.py            37      1      0      0    97%   54
+sca\persistencia.py      72     12     10      3    82%   55, 94-96, 140, 147-151, 217-218, 220-221
+sca\servicios.py         53     17     14      1    70%   40, 49-62, 69, 76, 154, 167-168
+sca\validador.py         22     12     12      0    29%   33-38, 51-56
+-----------------------------------------------------------------
+TOTAL                   271     44     54      5    81%
+============================= 14 passed in 0.22s ==============================

@@ -1,0 +1,508 @@
+"""Pruebas de caja negra (CN01 a CN50).
+
+Salen de los criterios de aceptación de las secciones 3 y 4 de docs/requerimientos.md,
+sin mirar el código: partición de equivalencia (PE) y valores límite (VL).
+La tabla con entrada y resultado esperado de cada caso está en docs/pruebas_caja_negra.md.
+
+Los valores (08:10, 70 %, 3 faltas...) son los de la especificación, escritos a mano a
+propósito: HorarioClase y CalculadoraAsistencia se inyectan desde conftest.py con esos valores.
+"""
+
+import socket
+from datetime import date, time, timedelta
+
+import pytest
+
+from sca.calculadora import CalculadoraAsistencia
+from sca.excepciones import (
+    AsistenciaDuplicada,
+    DatosInvalidos,
+    EstudianteDuplicado,
+    EstudianteNoEncontrado,
+    FueraDeHorario,
+    RangoFechasInvalido,
+)
+from sca.horario import HorarioClase
+from sca.modelo import CondicionAsistencia, EstadoAsistencia, RegistroAsistencia
+from sca.persistencia import BaseDatos, RepositorioAsistencias, RepositorioEstudiantes
+from sca.servicios import ServicioAsistencia, ServicioEstudiantes
+
+# Fechas fijas (diciembre de 2026). Los días de clase de la especificación son lunes y miércoles.
+LUNES_07 = date(2026, 12, 7)
+MIERCOLES_09 = date(2026, 12, 9)
+LUNES = date(2026, 12, 14)
+MARTES = date(2026, 12, 15)
+MIERCOLES = date(2026, 12, 16)
+DOMINGO = date(2026, 12, 20)
+
+P = EstadoAsistencia.PRESENTE
+T = EstadoAsistencia.TARDANZA
+J = EstadoAsistencia.JUSTIFICADO
+A = EstadoAsistencia.AUSENTE
+
+
+def _lista(presentes=0, tardanzas=0, justificados=0, ausentes=0):
+    """Arma una lista de registros con las cantidades pedidas, cada uno en una fecha distinta."""
+    estados = [P] * presentes + [T] * tardanzas + [J] * justificados + [A] * ausentes
+    inicio = date(2026, 1, 1)
+    return [
+        RegistroAsistencia("1234567", inicio + timedelta(days=i), time(8, 0), estado)
+        for i, estado in enumerate(estados)
+    ]
+
+
+def _registrar(servicio, codigo, fecha=LUNES, hora=time(8, 5), estado=P):
+    """Registra una asistencia por el servicio (por defecto: lunes 08:05, PRESENTE)."""
+    return servicio.registrar_asistencia(codigo, fecha, hora, estado)
+
+
+# ===================================================================== RF1 — Registrar estudiantes
+def test_CN01_RF1_1_registrar_estudiante_valido(servicio_estudiantes):
+    """Un estudiante con datos válidos queda guardado y aparece en la lista."""
+    nuevo = servicio_estudiantes.registrar_estudiante("1234567", "Ana María", "Quispe Mamani")
+    assert nuevo.codigo == "1234567"
+    assert servicio_estudiantes.listar_estudiantes() == [nuevo]
+    assert servicio_estudiantes.buscar("1234567") == nuevo
+
+
+def test_CN02_RF1_2_codigo_de_5_digitos_se_rechaza(servicio_estudiantes):
+    """Límite inferior - 1: 5 dígitos se rechaza indicando el campo, y no se guarda nada."""
+    with pytest.raises(DatosInvalidos, match=r"^Código"):
+        servicio_estudiantes.registrar_estudiante("12345", "Ana", "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN03_RF1_2_codigo_de_6_digitos_se_acepta(servicio_estudiantes):
+    """Límite inferior: 6 dígitos es válido."""
+    servicio_estudiantes.registrar_estudiante("123456", "Ana", "Quispe")
+    assert servicio_estudiantes.buscar("123456") is not None
+
+
+def test_CN04_RF1_2_codigo_de_10_digitos_se_acepta(servicio_estudiantes):
+    """Límite superior: 10 dígitos es válido."""
+    servicio_estudiantes.registrar_estudiante("1234567890", "Ana", "Quispe")
+    assert servicio_estudiantes.buscar("1234567890") is not None
+
+
+def test_CN05_RF1_2_codigo_de_11_digitos_se_rechaza(servicio_estudiantes):
+    """Límite superior + 1: 11 dígitos se rechaza."""
+    with pytest.raises(DatosInvalidos, match=r"^Código"):
+        servicio_estudiantes.registrar_estudiante("12345678901", "Ana", "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN06_RF1_2_codigo_con_letras_se_rechaza(servicio_estudiantes):
+    """Clase inválida: el código solo admite dígitos."""
+    with pytest.raises(DatosInvalidos, match=r"^Código"):
+        servicio_estudiantes.registrar_estudiante("12A456", "Ana", "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN07_RF1_2_codigo_vacio_es_obligatorio(servicio_estudiantes):
+    """Clase inválida: el código es obligatorio."""
+    with pytest.raises(DatosInvalidos, match=r"^Código: es obligatorio"):
+        servicio_estudiantes.registrar_estudiante("", "Ana", "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN08_RF1_2_nombre_de_1_caracter_se_rechaza(servicio_estudiantes):
+    """Límite inferior - 1: un nombre de 1 carácter se rechaza indicando el campo."""
+    with pytest.raises(DatosInvalidos, match=r"^Nombres"):
+        servicio_estudiantes.registrar_estudiante("1234567", "A", "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN09_RF1_2_nombre_de_2_caracteres_se_acepta(servicio_estudiantes):
+    """Límite inferior: 2 caracteres es válido."""
+    servicio_estudiantes.registrar_estudiante("1234567", "Al", "Quispe")
+    assert servicio_estudiantes.buscar("1234567").nombres == "Al"
+
+
+def test_CN10_RF1_2_nombre_de_50_caracteres_se_acepta(servicio_estudiantes):
+    """Límite superior: 50 caracteres es válido."""
+    nombre = "A" * 50
+    servicio_estudiantes.registrar_estudiante("1234567", nombre, "Quispe")
+    assert servicio_estudiantes.buscar("1234567").nombres == nombre
+
+
+def test_CN11_RF1_2_nombre_de_51_caracteres_se_rechaza(servicio_estudiantes):
+    """Límite superior + 1: 51 caracteres se rechaza."""
+    with pytest.raises(DatosInvalidos, match=r"^Nombres"):
+        servicio_estudiantes.registrar_estudiante("1234567", "A" * 51, "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN12_RF1_2_nombre_con_digitos_se_rechaza(servicio_estudiantes):
+    """Clase inválida: el nombre solo admite letras y espacios."""
+    with pytest.raises(DatosInvalidos, match=r"^Nombres"):
+        servicio_estudiantes.registrar_estudiante("1234567", "Ana3", "Quispe")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN13_RF1_2_nombre_con_tildes_y_enie_se_acepta(servicio_estudiantes):
+    """Clase válida: letras con tildes, ñ y espacios."""
+    servicio_estudiantes.registrar_estudiante("1234567", "José Ñuñez", "Peñaranda Ávila")
+    guardado = servicio_estudiantes.buscar("1234567")
+    assert guardado.nombre_completo() == "José Ñuñez Peñaranda Ávila"
+
+
+def test_CN14_RF1_2_apellidos_vacios_se_rechazan(servicio_estudiantes):
+    """Clase inválida: los apellidos son obligatorios; el mensaje indica el campo."""
+    with pytest.raises(DatosInvalidos, match=r"^Apellidos"):
+        servicio_estudiantes.registrar_estudiante("1234567", "Ana", "")
+    assert servicio_estudiantes.listar_estudiantes() == []
+
+
+def test_CN15_RF1_3_codigo_duplicado_se_rechaza(servicio_estudiantes):
+    """Un código ya registrado se rechaza con "El código ya está registrado" (RNF1.1)."""
+    servicio_estudiantes.registrar_estudiante("1234567", "Ana", "Quispe")
+    with pytest.raises(EstudianteDuplicado) as error:
+        servicio_estudiantes.registrar_estudiante("1234567", "Luis", "Pérez")
+    assert error.value.mensaje == "El código ya está registrado"
+    [unico] = servicio_estudiantes.listar_estudiantes()
+    assert unico.nombres == "Ana"
+
+
+def test_CN16_RF1_4_lista_ordenada_por_apellido(servicio_estudiantes):
+    """La lista sale ordenada por apellido, sin importar el orden de registro."""
+    servicio_estudiantes.registrar_estudiante("100001", "Carla", "Zárate")
+    servicio_estudiantes.registrar_estudiante("100002", "Bruno", "Álvarez")
+    servicio_estudiantes.registrar_estudiante("100003", "Diego", "Mendoza")
+    apellidos = [e.apellidos for e in servicio_estudiantes.listar_estudiantes()]
+    assert apellidos == ["Álvarez", "Mendoza", "Zárate"]
+
+
+# ===================================================================== RF2 — Registrar asistencia
+def test_CN17_RF2_1_registrar_presente_guarda_todos_los_datos(servicio_asistencia, estudiante):
+    """Se guardan estudiante, fecha, hora de llegada y estado."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 5), P)
+    assert registro.id is not None
+    assert registro.codigo_estudiante == estudiante.codigo
+    assert registro.fecha == LUNES
+    assert registro.hora_llegada == time(8, 5)
+    assert registro.estado is P
+    assert servicio_asistencia.consultar_historial(estudiante.codigo) == [registro]
+
+
+def test_CN18_RF2_1_ausente_tarde_se_guarda_como_ausente(servicio_asistencia, estudiante):
+    """AUSENTE se guarda tal cual: la regla de tardanza es solo para PRESENTE."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 30), A)
+    assert registro.estado is A
+
+
+def test_CN19_RF2_1_justificado_se_guarda_como_justificado(servicio_asistencia, estudiante):
+    """JUSTIFICADO se guarda tal cual, aunque la hora sea posterior a 08:10."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(9, 0), J)
+    assert registro.estado is J
+
+
+def test_CN20_RF2_2_presente_a_las_0810_sigue_presente(servicio_asistencia, estudiante):
+    """Límite de la tolerancia: 08:10 todavía es Presente."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 10), P)
+    assert registro.estado is P
+
+
+def test_CN21_RF2_2_presente_a_las_0811_es_tardanza(servicio_asistencia, estudiante):
+    """Límite + 1 minuto: 08:11 se guarda como Tardanza."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 11), P)
+    assert registro.estado is T
+    [guardado] = servicio_asistencia.consultar_historial(estudiante.codigo)
+    assert guardado.estado is T
+
+
+def test_CN22_RF2_3_registro_duplicado_se_rechaza(servicio_asistencia, estudiante):
+    """Un segundo registro del mismo estudiante en la misma fecha se rechaza (RNF1.2)."""
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 5), P)
+    with pytest.raises(AsistenciaDuplicada):
+        _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(9, 0), A)
+    [unico] = servicio_asistencia.consultar_historial(estudiante.codigo)
+    assert unico.estado is P
+
+
+def test_CN23_RF2_3_otra_fecha_se_acepta(servicio_asistencia, estudiante):
+    """El mismo estudiante sí puede registrarse en otra fecha de clase."""
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES)
+    _registrar(servicio_asistencia, estudiante.codigo, MIERCOLES)
+    assert len(servicio_asistencia.consultar_historial(estudiante.codigo)) == 2
+
+
+def test_CN24_RF2_4_estudiante_no_registrado_se_rechaza(servicio_asistencia):
+    """Un código no registrado se rechaza y no se guarda nada (RNF1.3)."""
+    with pytest.raises(EstudianteNoEncontrado):
+        _registrar(servicio_asistencia, "9999999")
+    assert servicio_asistencia.consultar_historial("9999999") == []
+
+
+def test_CN25_RF2_5_a_las_0759_fuera_de_horario(servicio_asistencia, estudiante):
+    """Límite de inicio - 1 minuto: 07:59 se rechaza (RNF1.6)."""
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(7, 59))
+    assert servicio_asistencia.consultar_historial(estudiante.codigo) == []
+
+
+def test_CN26_RF2_5_a_las_0800_se_acepta(servicio_asistencia, estudiante):
+    """Límite de inicio: 08:00 se acepta (RNF1.6)."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 0))
+    assert registro.estado is P
+
+
+def test_CN27_RF2_5_a_las_1000_se_acepta_como_tardanza(servicio_asistencia, estudiante):
+    """Límite de fin: 10:00 se acepta; un PRESENTE a esa hora es Tardanza (RNF1.6)."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(10, 0), P)
+    assert registro.estado is T
+
+
+def test_CN28_RF2_5_a_las_1001_fuera_de_horario(servicio_asistencia, estudiante):
+    """Límite de fin + 1 minuto: 10:01 se rechaza (RNF1.6)."""
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(10, 1))
+    assert servicio_asistencia.consultar_historial(estudiante.codigo) == []
+
+
+def test_CN29_RF2_5_dia_sin_clase_se_rechaza(servicio_asistencia, estudiante):
+    """Clase inválida: el martes no hay clase, aunque la hora esté dentro (RNF1.6)."""
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, MARTES, time(9, 0))
+    assert servicio_asistencia.consultar_historial(estudiante.codigo) == []
+
+
+def test_CN30_RF2_5_miercoles_es_dia_de_clase(servicio_asistencia, estudiante):
+    """Clase válida: el miércoles, segundo día de clase, se acepta."""
+    registro = _registrar(servicio_asistencia, estudiante.codigo, MIERCOLES, time(9, 0), J)
+    assert registro.fecha == MIERCOLES
+
+
+# ===================================================================== RF3 — Consultar historial
+def _cuatro_registros(servicio, codigo):
+    """Registra asistencia el 7, 9, 14 y 16 de diciembre (lunes y miércoles)."""
+    for fecha in (LUNES_07, MIERCOLES_09, LUNES, MIERCOLES):
+        _registrar(servicio, codigo, fecha)
+
+
+def test_CN31_RF3_1_historial_del_mas_reciente_al_mas_antiguo(servicio_asistencia, estudiante):
+    """Se listan fecha, hora y estado, del más reciente al más antiguo."""
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 5), P)
+    _registrar(servicio_asistencia, estudiante.codigo, MIERCOLES, time(8, 30), P)
+    historial = servicio_asistencia.consultar_historial(estudiante.codigo)
+    assert [(r.fecha, r.hora_llegada, r.estado) for r in historial] == [
+        (MIERCOLES, time(8, 30), T),
+        (LUNES, time(8, 5), P),
+    ]
+
+
+def test_CN32_RF3_2_filtro_por_rango_valido(servicio_asistencia, estudiante):
+    """Con rango, solo salen los registros dentro de él (extremos incluidos)."""
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)
+    historial = servicio_asistencia.consultar_historial(estudiante.codigo, MIERCOLES_09, LUNES)
+    assert [r.fecha for r in historial] == [LUNES, MIERCOLES_09]
+
+
+def test_CN33_RF3_2_rango_de_un_solo_dia(servicio_asistencia, estudiante):
+    """Límite: "desde" igual a "hasta" es válido y devuelve los registros de ese día."""
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)
+    historial = servicio_asistencia.consultar_historial(estudiante.codigo, LUNES, LUNES)
+    assert [r.fecha for r in historial] == [LUNES]
+
+
+def test_CN34_RF3_2_rango_invertido_se_rechaza(servicio_asistencia, estudiante):
+    """Clase inválida: "desde" posterior a "hasta" se rechaza."""
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)
+    with pytest.raises(RangoFechasInvalido):
+        servicio_asistencia.consultar_historial(estudiante.codigo, MIERCOLES, LUNES)
+
+
+def test_CN35_RF3_3_periodo_sin_registros_devuelve_lista_vacia(servicio_asistencia, estudiante):
+    """Sin registros en el período: lista vacía, sin error.
+
+    El texto "Sin registros en el período" lo muestra la interfaz (pantalla_historial, fase 4).
+    """
+    assert servicio_asistencia.consultar_historial(estudiante.codigo) == []
+    _cuatro_registros(servicio_asistencia, estudiante.codigo)
+    vacio = servicio_asistencia.consultar_historial(
+        estudiante.codigo, date(2026, 12, 21), date(2026, 12, 31)
+    )
+    assert vacio == []
+
+
+# ===================================================================== RF4 — Calcular porcentaje
+def test_CN36_RF4_1_formula_del_porcentaje(calculadora):
+    """(2 presentes + 1 justificado + 0,5 × 1 tardanza) / 4 × 100 = 87,5 %."""
+    resultado = calculadora.calcular_porcentaje(_lista(presentes=2, tardanzas=1, justificados=1))
+    assert resultado.porcentaje == 87.5
+
+
+def test_CN37_RF4_1_porcentaje_redondeado_a_2_decimales(calculadora):
+    """2 de 3 = 66,666... se redondea a 66,67."""
+    resultado = calculadora.calcular_porcentaje(_lista(presentes=2, ausentes=1))
+    assert resultado.porcentaje == 66.67
+
+
+def test_CN38_RF4_1_porcentaje_sobre_los_registros_consultados(servicio_asistencia, estudiante):
+    """De punta a punta: el porcentaje usa solo los registros del rango consultado."""
+    codigo = estudiante.codigo
+    _registrar(servicio_asistencia, codigo, LUNES_07, time(8, 5), P)
+    _registrar(servicio_asistencia, codigo, MIERCOLES_09, time(8, 5), A)
+    _registrar(servicio_asistencia, codigo, LUNES, time(8, 5), P)
+    _registrar(servicio_asistencia, codigo, MIERCOLES, time(8, 30), P)  # -> Tardanza
+
+    todo = servicio_asistencia.obtener_porcentaje(codigo)
+    assert (todo.total, todo.porcentaje) == (4, 62.5)
+
+    rango = servicio_asistencia.obtener_porcentaje(codigo, LUNES, MIERCOLES)
+    assert (rango.total, rango.porcentaje) == (2, 75.0)
+    assert rango.condicion is CondicionAsistencia.REGULAR
+
+
+def test_CN39_RF4_2_sin_registros_da_cero_sin_error(calculadora):
+    """Sin registros: 0 % y condición "Sin registros", sin dividir entre cero."""
+    resultado = calculadora.calcular_porcentaje([])
+    assert resultado.porcentaje == 0.0
+    assert resultado.condicion is CondicionAsistencia.SIN_REGISTROS
+    assert resultado.total == 0
+
+
+def test_CN40_RF4_3_setenta_por_ciento_es_regular(calculadora):
+    """Límite: (6 + 0,5 × 2) / 10 = 70,00 % ya es Regular."""
+    resultado = calculadora.calcular_porcentaje(_lista(presentes=6, tardanzas=2, ausentes=2))
+    assert resultado.porcentaje == 70.0
+    assert resultado.condicion is CondicionAsistencia.REGULAR
+
+
+def test_CN41_RF4_3_sesenta_y_nueve_noventa_y_nueve_no_alcanza(calculadora):
+    """Límite - 0,01: (1999 + 0,5 × 3001) / 5000 = 69,99 % no alcanza el mínimo."""
+    resultado = calculadora.calcular_porcentaje(_lista(presentes=1999, tardanzas=3001))
+    assert resultado.porcentaje == 69.99
+    assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
+    assert resultado.motivo == "Porcentaje bajo el mínimo"
+
+
+def test_CN42_RF4_4_desglose_por_estado(calculadora):
+    """Se informan las cantidades de presentes, tardanzas, justificados y ausencias."""
+    resultado = calculadora.calcular_porcentaje(
+        _lista(presentes=3, tardanzas=2, justificados=1, ausentes=4)
+    )
+    desglose = (
+        resultado.presentes,
+        resultado.tardanzas,
+        resultado.justificados,
+        resultado.ausencias,
+        resultado.total,
+    )
+    assert desglose == (3, 2, 1, 4, 10)
+
+
+def test_CN43_RF4_5_tres_faltas_sigue_regular(calculadora):
+    """Límite: con 3 faltas y 75 % el estudiante sigue Regular."""
+    resultado = calculadora.calcular_porcentaje(_lista(presentes=9, ausentes=3))
+    assert resultado.porcentaje == 75.0
+    assert resultado.condicion is CondicionAsistencia.REGULAR
+
+
+def test_CN44_RF4_5_cuatro_faltas_con_mas_de_70_no_alcanza(calculadora):
+    """Límite + 1: con 4 faltas no alcanza el mínimo aunque tenga 75 %, y se indica el motivo."""
+    resultado = calculadora.calcular_porcentaje(_lista(presentes=12, ausentes=4))
+    assert resultado.porcentaje == 75.0
+    assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
+    assert resultado.motivo == "Supera el máximo de faltas"
+
+
+def test_CN45_RF4_5_tardanzas_y_justificadas_no_son_falta(calculadora):
+    """4 tardanzas y 4 justificadas no cuentan como faltas: 0 ausencias, 80 %, Regular."""
+    resultado = calculadora.calcular_porcentaje(
+        _lista(presentes=2, tardanzas=4, justificados=4)
+    )
+    assert resultado.ausencias == 0
+    assert resultado.porcentaje == 80.0
+    assert resultado.condicion is CondicionAsistencia.REGULAR
+
+
+# ===================================================================== RNF1 — Integridad
+def test_CN46_RNF1_4_estado_fuera_de_la_lista_falla():
+    """Solo existen los 4 estados válidos; otro valor falla.
+
+    El CHECK de la base se prueba en test_persistencia.py::test_RNF1_4_estado_invalido_falla.
+    """
+    assert {e.value for e in EstadoAsistencia} == {
+        "PRESENTE",
+        "TARDANZA",
+        "AUSENTE",
+        "JUSTIFICADO",
+    }
+    with pytest.raises(ValueError):
+        EstadoAsistencia("TARDE")
+
+
+def test_CN47_RNF1_5_registro_rechazado_no_modifica_la_base(
+    servicio_estudiantes, servicio_asistencia, estudiante
+):
+    """Tras un registro rechazado, la base queda igual que antes."""
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES)
+    historial_antes = servicio_asistencia.consultar_historial(estudiante.codigo)
+    estudiantes_antes = servicio_estudiantes.listar_estudiantes()
+
+    with pytest.raises(AsistenciaDuplicada):
+        _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(9, 0), A)
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, MARTES)
+    with pytest.raises(DatosInvalidos):
+        servicio_estudiantes.registrar_estudiante("12", "Luis", "Pérez")
+
+    assert servicio_asistencia.consultar_historial(estudiante.codigo) == historial_antes
+    assert servicio_estudiantes.listar_estudiantes() == estudiantes_antes
+
+
+# ===================================================================== RNF2 — Disponibilidad
+def test_CN48_RNF2_1_a_las_2300_solo_se_bloquea_la_asistencia(
+    servicio_estudiantes, servicio_asistencia, estudiante
+):
+    """Domingo 23:00 (fuera del horario académico): todo funciona menos registrar asistencia.
+
+    La lógica nunca lee el reloj: la hora "actual" simulada solo la recibe registrar_asistencia,
+    que es la única función con restricción de horario.
+    """
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES)  # registro previo, en clase
+    hora_simulada = time(23, 0)
+
+    nuevo = servicio_estudiantes.registrar_estudiante("7654321", "Luis", "Pérez")
+    assert servicio_estudiantes.buscar("7654321") == nuevo
+    assert len(servicio_asistencia.consultar_historial(estudiante.codigo)) == 1
+    assert servicio_asistencia.obtener_porcentaje(estudiante.codigo).porcentaje == 100.0
+
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, estudiante.codigo, DOMINGO, hora_simulada)
+
+
+def test_CN49_RNF2_2_funciona_sin_conexion_a_internet(tmp_path, monkeypatch):
+    """Con la red bloqueada (cualquier socket falla), el flujo completo funciona."""
+
+    def sin_red(*args, **kwargs):
+        raise OSError("Red desactivada para la prueba")
+
+    monkeypatch.setattr(socket, "socket", sin_red)
+    with pytest.raises(OSError):
+        socket.create_connection(("example.com", 80))  # la red de verdad está bloqueada
+
+    bd = BaseDatos(str(tmp_path / "asistencia.db"))
+    repo_est = RepositorioEstudiantes(bd)
+    servicio = ServicioAsistencia(
+        repo_est,
+        RepositorioAsistencias(bd),
+        HorarioClase(["lunes", "miercoles"], time(8, 0), time(10, 0), 10),
+        CalculadoraAsistencia(70.0, 0.5, 1.0, 3),
+    )
+    ServicioEstudiantes(repo_est).registrar_estudiante("1234567", "Ana", "Quispe")
+    _registrar(servicio, "1234567", LUNES)
+    assert servicio.obtener_porcentaje("1234567").porcentaje == 100.0
+    bd.conectar().close()
+
+
+def test_CN50_RNF2_3_arranca_aunque_falte_la_base(tmp_path):
+    """Si el archivo de la base no existe, se crea con su esquema y se puede usar."""
+    ruta = tmp_path / "data" / "asistencia.db"
+    assert not ruta.exists()
+
+    bd = BaseDatos(str(ruta))
+    ServicioEstudiantes(RepositorioEstudiantes(bd)).registrar_estudiante("1234567", "Ana", "Quispe")
+    assert ruta.exists()
+    assert RepositorioEstudiantes(bd).existe("1234567")
+    bd.conectar().close()
