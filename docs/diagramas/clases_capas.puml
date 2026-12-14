@@ -55,8 +55,9 @@ package "Control" {
   }
 
   class CalculadoraAsistencia <<control>> {
-    + umbral_riesgo : float = 70.0
+    + umbral_minimo : float = 70.0
     + peso_tardanza : float = 0.5
+    + peso_justificada : float = 1.0
     + max_faltas : int = 3
     + calcular_porcentaje(registros: list[RegistroAsistencia]) : ResultadoAsistencia
   }
@@ -206,8 +207,12 @@ end note
 note bottom of HorarioClase
   Valores por defecto leídos de config.py:
   días y horario de clase, tolerancia, umbral,
-  máximo de faltas, peso de tardanza
-  y formato del código
+  máximo de faltas, pesos de tardanza y de justificada
+  y formato del código.
+  dias_clase: el constructor convierte los nombres
+  de config.py ("lunes", "miercoles"...) a números
+  (0 = lunes ... 6 = domingo); un nombre inválido
+  lanza ValueError con un mensaje claro
 end note
 
 @enduml

@@ -44,8 +44,9 @@ class ServicioAsistencia {
 }
 
 class CalculadoraAsistencia {
-  + umbral_riesgo : float = 70.0
+  + umbral_minimo : float = 70.0
   + peso_tardanza : float = 0.5
+  + peso_justificada : float = 1.0
   + max_faltas : int = 3
   + calcular_porcentaje(registros: list[RegistroAsistencia]) : ResultadoAsistencia
 }
@@ -173,7 +174,10 @@ note right of CalculadoraAsistencia
 end note
 
 note bottom of HorarioClase
-  Valores por defecto leídos de config.py
+  Valores por defecto leídos de config.py.
+  dias_clase: el constructor convierte los nombres
+  ("lunes", "miercoles"...) a números (0 = lunes);
+  un nombre inválido lanza ValueError
 end note
 
 @enduml
