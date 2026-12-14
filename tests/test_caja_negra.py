@@ -1,4 +1,4 @@
-"""Pruebas de caja negra (CN01 a CN50).
+"""Pruebas de caja negra (CN01 a CN64; CN51 a CN56, CN62, CN63 y CN65 están en test_interfaz.py).
 
 Salen de los criterios de aceptación de las secciones 3 y 4 de docs/requerimientos.md,
 sin mirar el código: partición de equivalencia (PE) y valores límite (VL).
@@ -9,6 +9,7 @@ propósito: HorarioClase y CalculadoraAsistencia se inyectan desde conftest.py c
 """
 
 import socket
+import sqlite3
 from datetime import date, time, timedelta
 
 import pytest
@@ -23,7 +24,7 @@ from sca.excepciones import (
     RangoFechasInvalido,
 )
 from sca.horario import HorarioClase
-from sca.modelo import CondicionAsistencia, EstadoAsistencia, RegistroAsistencia
+from sca.modelo import CondicionAsistencia, EstadoAsistencia, Estudiante, RegistroAsistencia
 from sca.persistencia import BaseDatos, RepositorioAsistencias, RepositorioEstudiantes
 from sca.servicios import ServicioAsistencia, ServicioEstudiantes
 
@@ -418,9 +419,13 @@ def test_CN45_RF4_5_tardanzas_y_justificadas_no_son_falta(calculadora):
 
 
 # ===================================================================== RNF1 — Integridad
-def test_CN46_RNF1_4_estado_fuera_de_la_lista_falla():
-    """Solo existen los 4 estados válidos; otro valor falla.
+def test_CN46_RNF1_4_estado_fuera_de_la_lista_falla(
+    servicio_asistencia, repo_asistencias, estudiante
+):
+    """Un estado que no es de la lista se rechaza al registrar la asistencia.
 
+    Se prueba a través del sistema (el servicio), no solo con el Enum de Python: antes, un
+    estado que no era del enum reventaba con AttributeError en la persistencia.
     El CHECK de la base se prueba en test_persistencia.py::test_RNF1_4_estado_invalido_falla.
     """
     assert {e.value for e in EstadoAsistencia} == {
@@ -429,8 +434,12 @@ def test_CN46_RNF1_4_estado_fuera_de_la_lista_falla():
         "AUSENTE",
         "JUSTIFICADO",
     }
-    with pytest.raises(ValueError):
-        EstadoAsistencia("TARDE")
+    for estado_invalido in ["PRESENTE", "TARDE", None, 1]:
+        with pytest.raises(DatosInvalidos):
+            servicio_asistencia.registrar_asistencia(
+                estudiante.codigo, LUNES, time(8, 5), estado_invalido
+            )
+    assert repo_asistencias.listar_por_estudiante(estudiante.codigo) == []
 
 
 def test_CN47_RNF1_5_registro_rechazado_no_modifica_la_base(
@@ -507,3 +516,101 @@ def test_CN50_RNF2_3_arranca_aunque_falte_la_base(tmp_path):
     assert ruta.exists()
     assert RepositorioEstudiantes(bd).existe("1234567")
     bd.conectar().close()
+
+
+# ============================================== RNF1 — La base traduce sus errores (H03)
+def test_CN57_RNF1_1_integrityerror_se_traduce_a_estudiante_duplicado(
+    servicio_estudiantes, repo_estudiantes, estudiante, monkeypatch
+):
+    """Si otra instancia inserta el mismo código entre existe() y guardar(), el rechazo de la
+    base llega como EstudianteDuplicado y no como sqlite3.IntegrityError.
+
+    El servicio verifica y después inserta; simular que la verificación no encuentra nada
+    reproduce lo que pasa cuando dos instancias escriben a la vez.
+    """
+    monkeypatch.setattr(repo_estudiantes, "existe", lambda codigo: False)
+
+    with pytest.raises(EstudianteDuplicado):
+        servicio_estudiantes.registrar_estudiante(estudiante.codigo, "Luis", "Pérez")
+
+
+def test_CN58_RNF1_2_integrityerror_se_traduce_a_asistencia_duplicada(
+    servicio_asistencia, repo_asistencias, estudiante, monkeypatch
+):
+    """Lo mismo con UNIQUE(estudiante, fecha): el rechazo llega como AsistenciaDuplicada."""
+    _registrar(servicio_asistencia, estudiante.codigo, LUNES)
+    monkeypatch.setattr(repo_asistencias, "existe", lambda codigo, fecha: False)
+
+    with pytest.raises(AsistenciaDuplicada):
+        _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(9, 0), A)
+
+    assert len(repo_asistencias.listar_por_estudiante(estudiante.codigo)) == 1
+
+
+def test_CN59_RNF1_3_integrityerror_se_traduce_a_estudiante_no_encontrado(
+    servicio_asistencia, repo_estudiantes, monkeypatch
+):
+    """Si el estudiante se borra entre la consulta y el guardado, la clave foránea rechaza la
+    asistencia y el error llega como EstudianteNoEncontrado."""
+    fantasma = Estudiante(codigo="9999999", nombres="Nadie", apellidos="Borrado")
+    monkeypatch.setattr(repo_estudiantes, "buscar_por_codigo", lambda codigo: fantasma)
+
+    with pytest.raises(EstudianteNoEncontrado):
+        _registrar(servicio_asistencia, fantasma.codigo, LUNES)
+
+
+# =========================================== RNF1 — El esquema garantiza el formato (H05)
+@pytest.mark.parametrize(
+    "codigo, caso",
+    [(None, "NULL"), ("", "vacío"), ("abc", "con letras"), ("12345", "5 dígitos")],
+)
+def test_CN60_RNF1_1_RF1_2_la_base_rechaza_un_codigo_invalido(bd, codigo, caso):
+    """Ni con SQL directo entra un código nulo, vacío, con letras o de largo inválido.
+
+    En SQLite una PRIMARY KEY de tipo TEXT admite NULL si no se declara NOT NULL; por eso
+    la tabla lleva NOT NULL y un CHECK de formato.
+    """
+    conexion = bd.conectar()
+    with pytest.raises(sqlite3.IntegrityError):
+        with conexion:
+            conexion.execute(
+                "INSERT INTO estudiantes (codigo, nombres, apellidos) VALUES (?, 'Ana', 'Quispe')",
+                (codigo,),
+            )
+    assert conexion.execute("SELECT COUNT(*) FROM estudiantes").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "fecha, hora",
+    [
+        ("hoy", "08:00:00"),
+        ("14/12/2026", "08:00:00"),
+        ("2026-02-31", "08:00:00"),
+        ("2026-12-14", "25:99"),
+        ("2026-12-14", "08:00"),
+    ],
+)
+def test_CN61_RNF1_4_la_base_rechaza_fecha_u_hora_mal_formadas(bd, estudiante, fecha, hora):
+    """El CHECK de formato ISO impide guardar una fecha o una hora que luego no se podrían leer."""
+    conexion = bd.conectar()
+    with pytest.raises(sqlite3.IntegrityError):
+        with conexion:
+            conexion.execute(
+                "INSERT INTO asistencias (codigo_estudiante, fecha, hora_llegada, estado) "
+                "VALUES (?, ?, ?, 'PRESENTE')",
+                (estudiante.codigo, fecha, hora),
+            )
+    assert conexion.execute("SELECT COUNT(*) FROM asistencias").fetchone()[0] == 0
+
+
+# ======================================================= RF1 — Normalización de espacios
+def test_CN64_RF1_1_RF1_2_espacios_internos_se_normalizan(servicio_estudiantes):
+    """Los espacios de más se reducen a uno solo, así dos grafías del mismo nombre quedan iguales."""
+    guardado = servicio_estudiantes.registrar_estudiante(
+        "  1234567  ", "  José   María ", "De    la   Cruz"
+    )
+
+    assert guardado.codigo == "1234567"
+    assert guardado.nombres == "José María"
+    assert guardado.apellidos == "De la Cruz"
+    assert servicio_estudiantes.buscar("1234567") == guardado

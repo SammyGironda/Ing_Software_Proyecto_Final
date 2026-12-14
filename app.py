@@ -5,11 +5,13 @@ Tres pestañas: Estudiantes (CU01), Asistencia (CU02) e Historial (CU03, con el 
 "Calcular porcentaje" de CU04).
 
 Este es el ÚNICO archivo que lee el reloj (datetime.now()): la lógica de sca/ recibe
-siempre la fecha y la hora como parámetros.
+siempre la fecha y la hora como parámetros. Por eso la regla "ni fecha ni hora futuras"
+(RF2.6) se aplica aquí y no en ServicioAsistencia.registrar_asistencia().
 
 Ejecutar con:  streamlit run app.py
 """
 
+import sqlite3
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
@@ -26,6 +28,10 @@ from sca.servicios import ServicioAsistencia, ServicioEstudiantes
 
 # Texto exacto del criterio de aceptación de RF3.3.
 MENSAJE_SIN_REGISTROS = "Sin registros en el período"
+
+# Mensaje para cualquier fallo de la base (archivo bloqueado, disco lleno...). Los errores
+# de negocio llegan como ErrorSCA y ya traen su propio mensaje en español.
+MENSAJE_ERROR_BD = "No se pudo completar la operación en la base de datos. Intente de nuevo."
 
 # Nombres de los días para mostrar, según date.weekday() (0 = lunes ... 6 = domingo).
 # Es un dato del calendario, no un parámetro configurable.
@@ -80,11 +86,12 @@ def _texto_porcentaje(valor: float) -> str:
 class InterfazUsuario:
     """Pantallas de Streamlit del SCA. Solo muestra datos y llama a los servicios.
 
-    Los errores de negocio (ErrorSCA) se muestran con st.error y las confirmaciones
-    con st.success. Ninguna pantalla, salvo el registro de asistencia (que lo valida
-    en el servicio), tiene restricción de horario (RNF2.1).
+    Los errores de negocio (ErrorSCA) se muestran con st.error, los fallos de la base
+    (sqlite3.Error) con MENSAJE_ERROR_BD y las confirmaciones con st.success: nunca llega
+    un traceback a la pantalla. Ninguna pantalla, salvo el registro de asistencia (que lo
+    valida en el servicio), tiene restricción de horario (RNF2.1).
 
-    Cubre: RF1.1-RF1.4, RF2.1-RF2.5, RF3.1-RF3.3, RF4.1-RF4.5, RNF2.1
+    Cubre: RF1.1-RF1.4, RF2.1-RF2.6, RF3.1-RF3.3, RF4.1-RF4.5, RNF2.1
     """
 
     def __init__(
@@ -102,7 +109,8 @@ class InterfazUsuario:
         Cubre: RF1.1, RF1.2, RF1.3, RF1.4, RNF2.1
         """
         st.subheader("Registrar estudiante")
-        with st.form("form_estudiante"):
+        # clear_on_submit: tras enviar, los campos quedan vacíos y listos para el siguiente.
+        with st.form("form_estudiante", clear_on_submit=True):
             codigo = st.text_input(
                 "Código",
                 key="est_codigo",
@@ -130,13 +138,22 @@ class InterfazUsuario:
                 )
             except ErrorSCA as error:
                 st.error(error.mensaje)
+            except sqlite3.Error:
+                st.error(MENSAJE_ERROR_BD)
             else:
                 st.success(
                     f"Estudiante registrado: {estudiante.codigo} — {estudiante.nombre_completo()}"
                 )
 
         st.subheader("Estudiantes registrados")
-        estudiantes = self._servicio_estudiantes.listar_estudiantes()
+        try:
+            estudiantes = self._servicio_estudiantes.listar_estudiantes()
+        except ErrorSCA as error:
+            st.error(error.mensaje)
+            return
+        except sqlite3.Error:
+            st.error(MENSAJE_ERROR_BD)
+            return
         if not estudiantes:
             st.info("Aún no hay estudiantes registrados.")
             return
@@ -154,10 +171,13 @@ class InterfazUsuario:
     def pantalla_asistencia(self) -> None:
         """Formulario para registrar la asistencia de un estudiante (CU02, incluye CU05).
 
-        Fecha y hora de llegada empiezan en "ahora" pero se pueden cambiar (para la demostración).
-        El servicio valida que el estudiante exista, el horario de clase y el duplicado.
+        Por defecto la fecha y la hora se toman del reloj en el momento de pulsar
+        "Registrar asistencia" y se muestran como solo lectura (RF2.6). El interruptor
+        "Modo corrección" permite editarlas, pero nunca se acepta una fecha futura ni una
+        hora futura del día de hoy. El servicio valida que el estudiante exista, el horario
+        de clase y el duplicado.
 
-        Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RNF1.6
+        Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RF2.6, RNF1.6
         """
         st.subheader("Registrar asistencia")
         st.caption(
@@ -171,22 +191,53 @@ class InterfazUsuario:
         if codigo is None:
             return
 
-        # Valores por defecto = ahora. Se guardan una sola vez en la sesión para que
-        # no se reinicien cada vez que Streamlit vuelve a ejecutar el script.
-        if "asis_fecha" not in st.session_state:
-            _poner_fecha_hora_actual()
-        st.button(
-            "Usar fecha y hora actual",
-            key="btn_ahora",
-            on_click=_poner_fecha_hora_actual,
+        # RF2.6: apagado (lo normal), la fecha y la hora salen del reloj al pulsar el botón.
+        # Encendido, se pueden editar para corregir un olvido o mostrar un caso en la
+        # demostración, con el límite de que no pueden ser futuras.
+        modo_correccion = st.toggle(
+            "Modo corrección",
+            key="asis_modo_correccion",
+            help=(
+                "Apagado: se usan la fecha y la hora del momento en que se pulsa "
+                "«Registrar asistencia». Encendido: se pueden editar, pero nunca se "
+                "acepta una fecha futura ni una hora futura de hoy."
+            ),
         )
+        # Solo para mostrar: al enviar se vuelve a leer el reloj.
+        en_pantalla = _ahora()
 
         with st.form("form_asistencia"):
             columna_fecha, columna_hora = st.columns(2)
-            fecha = columna_fecha.date_input("Fecha", key="asis_fecha", format="DD/MM/YYYY")
-            hora_llegada = columna_hora.time_input(
-                "Hora de llegada", key="asis_hora", step=timedelta(minutes=1)
-            )
+            if modo_correccion:
+                fecha = columna_fecha.date_input(
+                    "Fecha",
+                    value=en_pantalla.date(),
+                    key="asis_fecha",
+                    format="DD/MM/YYYY",
+                )
+                hora_llegada = columna_hora.time_input(
+                    "Hora de llegada",
+                    value=en_pantalla.time(),
+                    key="asis_hora",
+                    step=timedelta(minutes=1),
+                )
+            else:
+                fecha = None
+                hora_llegada = None
+                columna_fecha.text_input(
+                    "Fecha",
+                    value=en_pantalla.strftime("%d/%m/%Y"),
+                    key="asis_fecha_texto",
+                    disabled=True,
+                    help="Se toma del reloj al registrar (RF2.6)",
+                )
+                columna_hora.text_input(
+                    "Hora de llegada",
+                    value=_texto_hora(en_pantalla.time()),
+                    key="asis_hora_texto",
+                    disabled=True,
+                    help="Se toma del reloj al registrar (RF2.6)",
+                )
             estado = st.selectbox(
                 "Estado",
                 _ESTADOS_ELEGIBLES,
@@ -197,12 +248,34 @@ class InterfazUsuario:
 
         if not enviado:
             return
+
+        # El reloj se lee AQUÍ, al pulsar el botón, no al abrir la página (RF2.6).
+        ahora = _ahora()
+        if not modo_correccion:
+            fecha = ahora.date()
+            hora_llegada = ahora.time()
+        elif fecha > ahora.date():
+            st.error(
+                "La fecha no puede ser futura: hoy es "
+                f"{ahora.strftime('%d/%m/%Y')}."
+            )
+            return
+        elif fecha == ahora.date() and hora_llegada > ahora.time():
+            st.error(
+                "La hora no puede ser futura: ahora son las "
+                f"{_texto_hora(ahora.time())}."
+            )
+            return
+
         try:
             registro = self._servicio_asistencia.registrar_asistencia(
                 codigo, fecha, hora_llegada, estado
             )
         except ErrorSCA as error:
             st.error(error.mensaje)
+            return
+        except sqlite3.Error:
+            st.error(MENSAJE_ERROR_BD)
             return
         st.success(
             f"Asistencia registrada: {registro.fecha.strftime('%d/%m/%Y')} a las "
@@ -230,18 +303,27 @@ class InterfazUsuario:
         desde: Optional[date] = None
         hasta: Optional[date] = None
         if st.checkbox("Filtrar por rango de fechas", key="hist_filtrar"):
-            if "hist_desde" not in st.session_state:
-                hoy = _ahora().date()
-                st.session_state["hist_desde"] = hoy - timedelta(days=30)
-                st.session_state["hist_hasta"] = hoy
+            # El rango que se propone se calcula con la fecha actual en cada ejecución,
+            # no con la de cuando se abrió la página (RF2.6).
+            hoy = _ahora().date()
             columna_desde, columna_hasta = st.columns(2)
-            desde = columna_desde.date_input("Desde", key="hist_desde", format="DD/MM/YYYY")
-            hasta = columna_hasta.date_input("Hasta", key="hist_hasta", format="DD/MM/YYYY")
+            desde = columna_desde.date_input(
+                "Desde",
+                value=hoy - timedelta(days=config.DIAS_FILTRO_HISTORIAL),
+                key="hist_desde",
+                format="DD/MM/YYYY",
+            )
+            hasta = columna_hasta.date_input(
+                "Hasta", value=hoy, key="hist_hasta", format="DD/MM/YYYY"
+            )
 
         try:
             registros = self._servicio_asistencia.consultar_historial(codigo, desde, hasta)
         except ErrorSCA as error:
             st.error(error.mensaje)
+            return
+        except sqlite3.Error:
+            st.error(MENSAJE_ERROR_BD)
             return
 
         if not registros:
@@ -264,13 +346,27 @@ class InterfazUsuario:
 
         # Punto de extensión "Ver porcentaje" -> CU04
         if st.button("Calcular porcentaje", key="btn_calcular", type="primary"):
-            resultado = self._servicio_asistencia.obtener_porcentaje(codigo, desde, hasta)
+            try:
+                resultado = self._servicio_asistencia.obtener_porcentaje(codigo, desde, hasta)
+            except ErrorSCA as error:
+                st.error(error.mensaje)
+                return
+            except sqlite3.Error:
+                st.error(MENSAJE_ERROR_BD)
+                return
             self._mostrar_resultado(resultado)
 
     # -------------------------------------------------------------- ayudantes
     def _selector_estudiante(self, clave: str) -> Optional[str]:
         """Lista desplegable de estudiantes; devuelve el código elegido o None si no hay ninguno."""
-        estudiantes = self._servicio_estudiantes.listar_estudiantes()
+        try:
+            estudiantes = self._servicio_estudiantes.listar_estudiantes()
+        except ErrorSCA as error:
+            st.error(error.mensaje)
+            return None
+        except sqlite3.Error:
+            st.error(MENSAJE_ERROR_BD)
+            return None
         if not estudiantes:
             st.info("Primero registre al menos un estudiante en la pestaña Estudiantes.")
             return None
@@ -304,13 +400,6 @@ class InterfazUsuario:
             f"Mínimo {_texto_porcentaje(config.UMBRAL_MINIMO)} y como máximo "
             f"{config.MAX_FALTAS} ausencias."
         )
-
-
-def _poner_fecha_hora_actual() -> None:
-    """Pone la fecha y la hora actuales en el formulario de asistencia."""
-    ahora = _ahora()
-    st.session_state["asis_fecha"] = ahora.date()
-    st.session_state["asis_hora"] = ahora.time()
 
 
 @st.cache_resource

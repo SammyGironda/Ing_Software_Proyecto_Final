@@ -2,6 +2,10 @@
 
 Demuestran que las reglas de integridad (RNF1.1 a RNF1.5) y la creación automática
 de la base (RNF2.3) se cumplen en la propia base, sin pasar por los servicios.
+
+Cuando el rechazo pasa por guardar(), el repositorio traduce el sqlite3.IntegrityError
+al error de negocio que corresponde; cuando se inserta con SQL directo, se ve el
+IntegrityError crudo de SQLite.
 """
 
 import sqlite3
@@ -9,8 +13,14 @@ from datetime import date, time
 
 import pytest
 
+from sca.excepciones import (
+    AsistenciaDuplicada,
+    DatosInvalidos,
+    EstudianteDuplicado,
+    EstudianteNoEncontrado,
+)
 from sca.modelo import Estudiante, EstadoAsistencia, RegistroAsistencia
-from sca.persistencia import BaseDatos, RepositorioAsistencias, RepositorioEstudiantes
+from sca.persistencia import BaseDatos, RepositorioEstudiantes
 
 LUNES = date(2026, 12, 14)
 MIERCOLES = date(2026, 12, 16)
@@ -30,11 +40,18 @@ def _contar(bd, tabla):
 
 # ---------------------------------------------------------------- RNF1.1
 def test_RNF1_1_codigo_repetido_falla(repo_estudiantes, estudiante, bd):
-    """La PRIMARY KEY impide dos estudiantes con el mismo código."""
+    """La PRIMARY KEY impide dos estudiantes con el mismo código (traducido a EstudianteDuplicado)."""
     otro = Estudiante(codigo=estudiante.codigo, nombres="Luis", apellidos="Pérez")
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(EstudianteDuplicado):
         repo_estudiantes.guardar(otro)
     assert _contar(bd, "estudiantes") == 1
+
+
+def test_RNF1_1_codigo_invalido_al_guardar_da_datos_invalidos(repo_estudiantes, bd):
+    """El CHECK de formato del código es la última defensa de RF1.2: se traduce a DatosInvalidos."""
+    with pytest.raises(DatosInvalidos):
+        repo_estudiantes.guardar(Estudiante(codigo="abc", nombres="Luis", apellidos="Pérez"))
+    assert _contar(bd, "estudiantes") == 0
 
 
 def test_RNF1_1_existe_detecta_codigo(repo_estudiantes, estudiante):
@@ -45,9 +62,9 @@ def test_RNF1_1_existe_detecta_codigo(repo_estudiantes, estudiante):
 
 # ---------------------------------------------------------------- RNF1.2
 def test_RNF1_2_dos_registros_misma_fecha_falla(repo_asistencias, estudiante, bd):
-    """UNIQUE(codigo_estudiante, fecha): un solo registro por día."""
+    """UNIQUE(codigo_estudiante, fecha): un solo registro por día (traducido a AsistenciaDuplicada)."""
     repo_asistencias.guardar(_registro(estudiante.codigo))
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(AsistenciaDuplicada):
         repo_asistencias.guardar(_registro(estudiante.codigo, estado=EstadoAsistencia.AUSENTE))
     assert _contar(bd, "asistencias") == 1
     assert repo_asistencias.existe(estudiante.codigo, LUNES) is True
@@ -62,8 +79,8 @@ def test_RNF1_2_otra_fecha_se_permite(repo_asistencias, estudiante, bd):
 
 # ---------------------------------------------------------------- RNF1.3
 def test_RNF1_3_asistencia_de_estudiante_inexistente_falla(repo_asistencias, bd):
-    """La FOREIGN KEY impide una asistencia de un código no registrado."""
-    with pytest.raises(sqlite3.IntegrityError):
+    """La FOREIGN KEY impide una asistencia de un código no registrado (EstudianteNoEncontrado)."""
+    with pytest.raises(EstudianteNoEncontrado):
         repo_asistencias.guardar(_registro("0000000"))
     assert _contar(bd, "asistencias") == 0
 
@@ -95,6 +112,27 @@ def test_RNF1_4_estados_validos_se_guardan(repo_asistencias, estudiante, estado)
     assert leido.estado is estado
 
 
+def test_RNF1_4_fecha_no_iso_al_guardar_da_datos_invalidos(repo_asistencias, estudiante, bd):
+    """El CHECK de formato ISO también protege de un dato raro que llegue desde el código.
+
+    Se usa un objeto que finge ser una fecha y devuelve "hoy": la base lo rechaza y el
+    repositorio lo traduce a DatosInvalidos, no a un error técnico de SQLite.
+    """
+
+    class FechaFalsa:
+        """Imita a date pero su texto no es ISO."""
+
+        def isoformat(self):
+            return "hoy"
+
+    registro = _registro(estudiante.codigo)
+    registro.fecha = FechaFalsa()
+
+    with pytest.raises(DatosInvalidos):
+        repo_asistencias.guardar(registro)
+    assert _contar(bd, "asistencias") == 0
+
+
 # ---------------------------------------------------------------- RNF1.5
 def test_RNF1_5_transaccion_fallida_no_deja_cambios(bd):
     """Si falla la 2.ª escritura de una transacción, la 1.ª también se deshace."""
@@ -110,7 +148,7 @@ def test_RNF1_5_guardar_fallido_no_modifica_la_base(repo_asistencias, estudiante
     """Tras un guardar() rechazado, la base queda igual que antes y sigue usable."""
     guardado = repo_asistencias.guardar(_registro(estudiante.codigo))
     antes = repo_asistencias.listar_por_estudiante(estudiante.codigo)
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(AsistenciaDuplicada):
         repo_asistencias.guardar(_registro(estudiante.codigo))
     assert repo_asistencias.listar_por_estudiante(estudiante.codigo) == antes == [guardado]
     repo_asistencias.guardar(_registro(estudiante.codigo, MIERCOLES))

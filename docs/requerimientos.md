@@ -36,7 +36,7 @@ Todos los valores están confirmados. En el código van en un archivo aparte, co
 
 ## 3. Requerimientos funcionales
 
-Los 4 requerimientos del enunciado se dividen en 17 sub-requerimientos. Cada uno tiene un criterio de aceptación verificable, que después se convierte en prueba de caja negra.
+Los 4 requerimientos del enunciado se dividen en 18 sub-requerimientos. Cada uno tiene un criterio de aceptación verificable, que después se convierte en prueba de caja negra.
 
 | ID | Requerimiento | Criterio de aceptación |
 | --- | --- | --- |
@@ -51,6 +51,7 @@ Los 4 requerimientos del enunciado se dividen en 17 sub-requerimientos. Cada uno
 | RF2.3 | Impedir el doble registro | Un segundo registro del mismo estudiante en la misma fecha se rechaza |
 | RF2.4 | Verificar que el estudiante exista | Un código no registrado se rechaza |
 | RF2.5 | Registrar asistencia solo durante la sesión de clase (protege RNF1) | En un día que no es de clase, o fuera de 08:00 a 10:00, el registro se rechaza. Las demás funciones no tienen restricción de horario |
+| RF2.6 | Tomar la fecha y la hora del reloj al registrar, y no aceptar valores futuros | Por defecto, la fecha y la hora son las del momento en que se pulsa "Registrar asistencia" y se muestran como solo lectura. El interruptor "Modo corrección" (apagado por defecto) permite editarlas, pero una fecha futura, o una hora futura del día de hoy, se rechaza con un mensaje en pantalla |
 | **RF3** | **Consultar historial** |  |
 | RF3.1 | Mostrar el historial de un estudiante | Se listan fecha, hora y estado, del más reciente al más antiguo |
 | RF3.2 | Filtrar por rango de fechas | El filtro es opcional; si la fecha "desde" es posterior a "hasta", se rechaza |
@@ -109,13 +110,13 @@ El sistema tiene 5 casos de uso: 4 salen directamente de los RF y CU05 es un cas
 - **Precondición:** existe al menos un estudiante registrado.
 - **Flujo principal:**
   1. El docente abre la pantalla Asistencia.
-  2. Elige estudiante, fecha, hora de llegada (por defecto, la actual) y estado.
+  2. Elige estudiante y estado. La fecha y la hora de llegada son las del momento en que pulsa el botón; solo las edita si enciende el modo corrección, y nunca pueden ser futuras (RF2.6).
   3. El sistema verifica que el estudiante exista (RF2.4).
   4. Se ejecuta CU05 para validar el horario de clase (RF2.5).
   5. El sistema verifica que no haya un registro de ese estudiante en esa fecha (RF2.3).
   6. Si el estado es Presente y la llegada es posterior a 08:10, lo cambia a Tardanza (RF2.2).
   7. El sistema guarda el registro y muestra el estado final (RF2.1).
-- **Flujos alternativos:** 3a. Estudiante inexistente. 4a. Fuera del horario de clase. 5a. Registro duplicado. En los tres casos muestra el error y no guarda.
+- **Flujos alternativos:** 2a. En modo corrección, fecha u hora futuras (RF2.6). 3a. Estudiante inexistente. 4a. Fuera del horario de clase. 5a. Registro duplicado. En los cuatro casos muestra el error y no guarda.
 - **Postcondición:** la asistencia queda guardada con su estado final.
 
 ### CU03 — Consultar historial
@@ -176,7 +177,7 @@ El diseño tiene 15 clases: 14 repartidas en 4 capas (frontera, control, entidad
 
 ## 7. Matriz de trazabilidad
 
-Los 17 sub-requerimientos funcionales y los 9 criterios no funcionales llegan cada uno a un caso de uso, una clase y un método. En la fase de pruebas se agrega una columna con los casos CN y CB.
+Los 18 sub-requerimientos funcionales y los 9 criterios no funcionales llegan cada uno a un caso de uso, una clase y un método. En la fase de pruebas se agrega una columna con los casos CN y CB.
 
 | Requerimiento | CU | Clase | Método |
 | --- | --- | --- | --- |
@@ -189,6 +190,7 @@ Los 17 sub-requerimientos funcionales y los 9 criterios no funcionales llegan ca
 | RF2.3 | CU02 | ServicioAsistencia, RepositorioAsistencias | registrar\_asistencia() ★, existe() |
 | RF2.4 | CU02 | ServicioAsistencia, RepositorioEstudiantes | registrar\_asistencia() ★, buscar\_por\_codigo() |
 | RF2.5 | CU02, CU05 | HorarioClase, ServicioAsistencia | esta\_dentro(), registrar\_asistencia() ★ |
+| RF2.6 | CU02 | InterfazUsuario | pantalla\_asistencia() |
 | RF3.1 | CU03 | ServicioAsistencia, RepositorioAsistencias | consultar\_historial(), listar\_por\_estudiante() |
 | RF3.2 | CU03 | ServicioAsistencia | consultar\_historial() |
 | RF3.3 | CU03 | InterfazUsuario | pantalla\_historial() |
@@ -220,4 +222,5 @@ Estas decisiones fijan los valores de la sección 2 y el alcance del sistema.
 - Con más de 3 faltas (ausencias sin justificar), el estudiante queda como No alcanza el mínimo aunque su porcentaje sea de 70 % o más.
 - La disponibilidad está separada del horario de clase. El sistema funciona en todo momento (RNF2) y solo el registro de asistencia se limita a los días de clase, de 08:00 a 10:00 (RF2.5, RNF1.6).
 - Los parámetros van en un archivo aparte, config.py, para modificarlos sin buscar dentro del código.
+- La fecha y la hora de la asistencia las pone el sistema con el reloj del momento del registro (RF2.6). El modo corrección existe para corregir un olvido y para la demostración, nunca para inventar un registro: por eso no se acepta nada futuro. Como la lógica nunca lee el reloj (solo app.py lo hace), esa regla vive en la interfaz y registrar\_asistencia() no cambia.
 - El diagrama de clases se entrega en dos versiones, con y sin estereotipos de capa, porque el enunciado no fija la notación.

@@ -30,6 +30,11 @@ from sca.persistencia import RepositorioAsistencias, RepositorioEstudiantes
 from sca.validador import ValidadorEstudiante
 
 
+def _normalizar_espacios(texto: str) -> str:
+    """Quita los espacios de los extremos y deja uno solo entre palabras."""
+    return " ".join(texto.split())
+
+
 class ServicioEstudiantes:
     """Registro, listado y búsqueda de estudiantes. Funciona a cualquier hora (RNF2.1).
 
@@ -42,13 +47,15 @@ class ServicioEstudiantes:
     def registrar_estudiante(self, codigo: str, nombres: str, apellidos: str) -> Estudiante:
         """Valida los datos, verifica que el código no exista y guarda al estudiante.
 
-        Quita los espacios de los extremos antes de validar y de guardar.
+        Normaliza los espacios antes de validar y de guardar: quita los de los extremos y
+        deja uno solo entre palabras ("De    la   Cruz" -> "De la Cruz"), así dos grafías
+        del mismo nombre quedan iguales y el largo no cuenta espacios de más.
 
         Cubre: RF1.1, RF1.2, RF1.3, RNF1.1, RNF2.1
         """
-        codigo = codigo.strip()
-        nombres = nombres.strip()
-        apellidos = apellidos.strip()
+        codigo = _normalizar_espacios(codigo)
+        nombres = _normalizar_espacios(nombres)
+        apellidos = _normalizar_espacios(apellidos)
 
         ValidadorEstudiante.validar_codigo(codigo)
         ValidadorEstudiante.validar_nombre(nombres, "Nombres")

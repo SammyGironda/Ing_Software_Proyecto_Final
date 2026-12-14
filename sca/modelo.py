@@ -9,6 +9,8 @@ from datetime import date, time
 from enum import Enum
 from typing import Optional
 
+from sca.excepciones import DatosInvalidos
+
 
 class EstadoAsistencia(Enum):
     """Estados posibles de una asistencia. El valor es el texto que se guarda en la base.
@@ -60,7 +62,7 @@ class RegistroAsistencia:
 
     El id lo asigna la base al guardar; por eso es opcional y va al final.
 
-    Cubre: RF2.1
+    Cubre: RF2.1, RNF1.4
     """
 
     codigo_estudiante: str
@@ -68,6 +70,20 @@ class RegistroAsistencia:
     hora_llegada: time
     estado: EstadoAsistencia
     id: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        """Verifica que el estado sea uno de la enumeración (RNF1.4).
+
+        Sin esto, un estado que no es del enum (un texto, None) llegaría hasta la
+        persistencia y reventaría con AttributeError en vez de dar un error de negocio.
+
+        Cubre: RF2.1, RNF1.4
+        """
+        if not isinstance(self.estado, EstadoAsistencia):
+            raise DatosInvalidos(
+                "Estado: debe ser uno de "
+                + ", ".join(estado.value for estado in EstadoAsistencia)
+            )
 
 
 @dataclass

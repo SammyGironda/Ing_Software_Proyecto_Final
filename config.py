@@ -73,8 +73,21 @@ HORARIO_ACADEMICO = {
 }
 
 # ---------------------------------------------------------------------------
-# Persistencia (RNF2.2, RNF2.3)
+# Historial (RF3.2)
+# ---------------------------------------------------------------------------
+
+# Cuántos días hacia atrás propone el filtro de fechas del historial.
+# La interfaz lo calcula siempre desde la fecha actual, no desde que se abrió la página.
+DIAS_FILTRO_HISTORIAL = 30
+
+# ---------------------------------------------------------------------------
+# Persistencia (RNF2.2, RNF2.3, RNF1.5)
 # ---------------------------------------------------------------------------
 
 # Ruta del archivo SQLite. Si no existe, se crea con su esquema al iniciar.
 RUTA_BD = "data/asistencia.db"
+
+# Segundos que una operación espera si otro proceso tiene la base ocupada antes de
+# darse por vencida (SQLite bloquea el archivo completo mientras alguien escribe).
+# De aquí sale también el PRAGMA busy_timeout, en milisegundos.
+TIMEOUT_BD_SEGUNDOS = 10.0
