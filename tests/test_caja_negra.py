@@ -1,4 +1,4 @@
-"""Pruebas de caja negra (CN01 a CN64; CN51 a CN56, CN62, CN63 y CN65 están en test_interfaz.py).
+"""Pruebas de caja negra (CN01 a CN79; CN51 a CN56, CN62, CN63, CN65, CN77 y CN78 están en test_interfaz.py).
 
 Salen de los criterios de aceptación de las secciones 3 y 4 de docs/requerimientos.md,
 sin mirar el código: partición de equivalencia (PE) y valores límite (VL).
@@ -20,6 +20,8 @@ from sca.excepciones import (
     DatosInvalidos,
     EstudianteDuplicado,
     EstudianteNoEncontrado,
+    FaltaNoJustificable,
+    FechaNoJustificable,
     FueraDeHorario,
     RangoFechasInvalido,
 )
@@ -55,6 +57,17 @@ def _lista(presentes=0, tardanzas=0, justificados=0, ausentes=0):
 def _registrar(servicio, codigo, fecha=LUNES, hora=time(8, 5), estado=P):
     """Registra una asistencia por el servicio (por defecto: lunes 08:05, PRESENTE)."""
     return servicio.registrar_asistencia(codigo, fecha, hora, estado)
+
+
+def _fechas_de_clase(cantidad, desde=date(2026, 10, 5)):
+    """Las primeras `cantidad` fechas desde `desde` que caen lunes o miércoles."""
+    fechas = []
+    fecha = desde
+    while len(fechas) < cantidad:
+        if fecha.weekday() in (0, 2):  # lunes y miércoles, como la especificación
+            fechas.append(fecha)
+        fecha += timedelta(days=1)
+    return fechas
 
 
 # ===================================================================== RF1 — Registrar estudiantes
@@ -614,3 +627,183 @@ def test_CN64_RF1_1_RF1_2_espacios_internos_se_normalizan(servicio_estudiantes):
     assert guardado.nombres == "José María"
     assert guardado.apellidos == "De la Cruz"
     assert servicio_estudiantes.buscar("1234567") == guardado
+
+
+# ============================================== RF2.7 — Justificar una falta (CU06)
+# La justificación es un trámite administrativo: no pasa por el horario de clase (RF2.5).
+# `hoy` llega como parámetro, así que estas pruebas no dependen de la fecha real.
+MOTIVO = "Certificado médico"
+
+
+def test_CN66_RF2_7_ausente_pasa_a_justificado_con_su_motivo(
+    servicio_asistencia, repo_asistencias, estudiante
+):
+    """Un AUSENTE del lunes pasado se convierte en JUSTIFICADO y guarda el motivo."""
+    _registrar(servicio_asistencia, "1234567", fecha=LUNES_07, estado=A)
+
+    registro = servicio_asistencia.justificar_falta("1234567", LUNES_07, MOTIVO, hoy=LUNES)
+
+    assert registro.estado is J
+    assert registro.motivo == MOTIVO
+    [guardado] = repo_asistencias.listar_por_estudiante("1234567")
+    assert guardado.estado is J
+    assert guardado.motivo == MOTIVO
+    assert guardado.hora_llegada == time(8, 5)  # conserva la hora del registro original
+
+
+def test_CN67_RF2_7_sin_registro_previo_se_crea_justificado_a_la_hora_de_inicio(
+    servicio_asistencia, repo_asistencias, estudiante
+):
+    """Si ese día no se pasó lista, se crea el registro JUSTIFICADO con la hora de inicio (08:00)."""
+    registro = servicio_asistencia.justificar_falta("1234567", LUNES_07, MOTIVO, hoy=LUNES)
+
+    assert registro.estado is J
+    assert registro.hora_llegada == time(8, 0)
+    assert registro.motivo == MOTIVO
+    assert len(repo_asistencias.listar_por_estudiante("1234567")) == 1
+
+
+def test_CN68_RF2_7_la_fecha_de_hoy_se_puede_justificar(servicio_asistencia, estudiante):
+    """Límite: hoy (día de clase) sí se puede justificar; el permiso puede llegar el mismo día."""
+    registro = servicio_asistencia.justificar_falta("1234567", LUNES, MOTIVO, hoy=LUNES)
+
+    assert registro.fecha == LUNES
+    assert registro.estado is J
+
+
+def test_CN69_RF2_7_fecha_futura_se_rechaza(servicio_asistencia, repo_asistencias, estudiante):
+    """Límite + 1: mañana (el martes siguiente a hoy) se rechaza y no se guarda nada."""
+    with pytest.raises(FechaNoJustificable, match="futura"):
+        servicio_asistencia.justificar_falta("1234567", MARTES, MOTIVO, hoy=LUNES)
+
+    assert repo_asistencias.listar_por_estudiante("1234567") == []
+
+
+def test_CN70_RF2_7_RF2_5_RNF1_6_dia_sin_clase_no_se_puede_justificar(
+    servicio_asistencia, repo_asistencias, estudiante
+):
+    """Un martes pasado no fue día de clase: no hay falta que justificar y no se guarda nada."""
+    with pytest.raises(FechaNoJustificable, match="no fue día de clase"):
+        servicio_asistencia.justificar_falta("1234567", MARTES, MOTIVO, hoy=MIERCOLES)
+
+    assert repo_asistencias.listar_por_estudiante("1234567") == []
+
+
+@pytest.mark.parametrize(
+    "estado_previo, hora, texto",
+    [
+        (P, time(8, 5), "Presente"),
+        (P, time(8, 30), "Tardanza"),  # el servicio lo guardó como TARDANZA (RF2.2)
+        (J, time(8, 5), "Justificado"),
+    ],
+)
+def test_CN71_RF2_7_un_registro_que_no_es_falta_se_rechaza(
+    servicio_asistencia, repo_asistencias, estudiante, estado_previo, hora, texto
+):
+    """Presente, Tardanza o ya Justificado: no son faltas, así que no se pueden justificar."""
+    _registrar(servicio_asistencia, "1234567", fecha=LUNES_07, hora=hora, estado=estado_previo)
+
+    with pytest.raises(FaltaNoJustificable, match=texto):
+        servicio_asistencia.justificar_falta("1234567", LUNES_07, MOTIVO, hoy=LUNES)
+
+    [guardado] = repo_asistencias.listar_por_estudiante("1234567")
+    assert guardado.motivo is None
+
+
+def test_CN72_RF2_7_estudiante_inexistente_se_rechaza(servicio_asistencia, estudiante):
+    """Un código que no está registrado no puede justificar nada."""
+    with pytest.raises(EstudianteNoEncontrado):
+        servicio_asistencia.justificar_falta("9999999", LUNES_07, MOTIVO, hoy=LUNES)
+
+
+@pytest.mark.parametrize("motivo", ["", "   "])
+def test_CN73_RF2_7_motivo_vacio_se_rechaza(
+    servicio_asistencia, repo_asistencias, estudiante, motivo
+):
+    """El motivo es obligatorio: vacío o solo espacios se rechaza indicando el campo."""
+    with pytest.raises(DatosInvalidos, match="^Motivo: es obligatorio$"):
+        servicio_asistencia.justificar_falta("1234567", LUNES_07, motivo, hoy=LUNES)
+
+    assert repo_asistencias.listar_por_estudiante("1234567") == []
+
+
+@pytest.mark.parametrize(
+    "largo, se_acepta",
+    [(2, False), (3, True), (200, True), (201, False)],
+)
+def test_CN74_RF2_7_limites_del_largo_del_motivo(
+    servicio_asistencia, repo_asistencias, estudiante, largo, se_acepta
+):
+    """Valores límite del motivo: 3 y 200 caracteres se aceptan; 2 y 201 se rechazan."""
+    motivo = "a" * largo
+
+    if not se_acepta:
+        with pytest.raises(DatosInvalidos, match="entre 3 y 200"):
+            servicio_asistencia.justificar_falta("1234567", LUNES_07, motivo, hoy=LUNES)
+        assert repo_asistencias.listar_por_estudiante("1234567") == []
+        return
+
+    registro = servicio_asistencia.justificar_falta("1234567", LUNES_07, motivo, hoy=LUNES)
+    assert registro.motivo == motivo
+
+
+def test_CN75_RF2_7_RNF2_1_justificar_un_domingo_a_las_2300_funciona(
+    servicio_asistencia, estudiante
+):
+    """Domingo 23:00: registrar asistencia se bloquea, pero justificar una falta funciona.
+
+    La hora del sistema no aparece en la llamada porque la lógica nunca lee el reloj: el
+    domingo es `hoy` y las 23:00 son la hora del registro que sí se rechaza (RF2.5).
+    """
+    with pytest.raises(FueraDeHorario):
+        _registrar(servicio_asistencia, "1234567", fecha=DOMINGO, hora=time(23, 0))
+
+    registro = servicio_asistencia.justificar_falta("1234567", LUNES, MOTIVO, hoy=DOMINGO)
+
+    assert registro.estado is J
+    assert registro.motivo == MOTIVO
+
+
+def test_CN76_RF2_7_RF4_1_RF4_3_RF4_5_justificar_una_falta_pasa_de_no_alcanza_a_regular(
+    servicio_asistencia, repo_asistencias, estudiante
+):
+    """Punta a punta: 12 Presentes y 4 Ausencias; al justificar una falta, queda Regular."""
+    fechas = _fechas_de_clase(16)
+    for numero, fecha in enumerate(fechas):
+        estado = P if numero < 12 else A
+        repo_asistencias.guardar(RegistroAsistencia("1234567", fecha, time(8, 0), estado))
+
+    antes = servicio_asistencia.obtener_porcentaje("1234567")
+    assert antes.porcentaje == 75.0
+    assert antes.ausencias == 4
+    assert antes.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
+    assert antes.motivo == "Supera el máximo de faltas"
+
+    servicio_asistencia.justificar_falta("1234567", fechas[12], MOTIVO, hoy=LUNES)
+
+    despues = servicio_asistencia.obtener_porcentaje("1234567")
+    assert despues.porcentaje == 81.25  # (12 + 1 justificada) / 16
+    assert despues.ausencias == 3
+    assert despues.justificados == 1
+    assert despues.condicion is CondicionAsistencia.REGULAR
+    assert despues.motivo == "Cumple la asistencia mínima"
+
+
+def test_CN79_RF2_7_RF3_1_motivo_con_sql_se_guarda_como_texto(
+    servicio_asistencia, repo_asistencias, bd, estudiante
+):
+    """Un motivo con SQL adentro se guarda como texto literal: la tabla queda intacta."""
+    ataque = "'; DROP TABLE asistencias;--"
+    _registrar(servicio_asistencia, "1234567", fecha=LUNES_07, estado=A)
+
+    registro = servicio_asistencia.justificar_falta("1234567", LUNES_07, ataque, hoy=LUNES)
+
+    assert registro.motivo == ataque
+    # La tabla sigue existiendo y con su fila: la consulta es parametrizada, no concatenada.
+    tablas = bd.conectar().execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ).fetchall()
+    assert ("asistencias",) in tablas
+    [guardado] = servicio_asistencia.consultar_historial("1234567")
+    assert guardado.motivo == ataque
+    assert len(repo_asistencias.listar_por_estudiante("1234567")) == 1

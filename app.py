@@ -1,8 +1,8 @@
 """Capa de frontera: interfaz de usuario del SCA en Streamlit.
 
 Clase: InterfazUsuario (ver docs/diagramas/clases_capas.puml, paquete "Frontera").
-Tres pestañas: Estudiantes (CU01), Asistencia (CU02) e Historial (CU03, con el botón
-"Calcular porcentaje" de CU04).
+Cuatro pestañas: Estudiantes (CU01), Asistencia (CU02), Justificar (CU06) e Historial
+(CU03, con el botón "Calcular porcentaje" de CU04).
 
 Este es el ÚNICO archivo que lee el reloj (datetime.now()): la lógica de sca/ recibe
 siempre la fecha y la hora como parámetros. Por eso la regla "ni fecha ni hora futuras"
@@ -91,7 +91,7 @@ class InterfazUsuario:
     un traceback a la pantalla. Ninguna pantalla, salvo el registro de asistencia (que lo
     valida en el servicio), tiene restricción de horario (RNF2.1).
 
-    Cubre: RF1.1-RF1.4, RF2.1-RF2.6, RF3.1-RF3.3, RF4.1-RF4.5, RNF2.1
+    Cubre: RF1.1-RF1.4, RF2.1-RF2.7, RF3.1-RF3.3, RF4.1-RF4.5, RNF2.1
     """
 
     def __init__(
@@ -288,12 +288,84 @@ class InterfazUsuario:
                 "el sistema lo registró como Tardanza (RF2.2)."
             )
 
+    # ------------------------------------------------------------------ CU06
+    def pantalla_justificacion(self) -> None:
+        """Formulario para justificar una falta, a cualquier hora y cualquier día (CU06).
+
+        No tiene restricción de horario: justificar es un trámite administrativo, no tomar
+        asistencia, así que RF2.5 no aplica (RF2.7, RNF2.1). La fecha se limita a hoy en el
+        propio calendario, y el servicio vuelve a comprobarlo con la fecha del reloj al pulsar
+        el botón, porque la página puede quedar abierta de un día para otro.
+
+        Cubre: RF2.7, RNF2.1
+        """
+        st.subheader("Justificar falta")
+        st.caption(
+            "Justificar es un trámite administrativo: se puede hacer cualquier día y a "
+            "cualquier hora, también fuera del horario de clase. La fecha tiene que ser un "
+            "día de clase, de hoy o anterior, y el motivo es obligatorio."
+        )
+
+        codigo = self._selector_estudiante("just_estudiante")
+        if codigo is None:
+            return
+
+        # Solo para armar el calendario: al enviar se vuelve a leer el reloj.
+        hoy_en_pantalla = _ahora().date()
+
+        with st.form("form_justificacion", clear_on_submit=True):
+            columna_fecha, columna_motivo = st.columns([1, 2])
+            fecha = columna_fecha.date_input(
+                "Fecha de la falta",
+                value=hoy_en_pantalla,
+                max_value=hoy_en_pantalla,
+                key="just_fecha",
+                format="DD/MM/YYYY",
+                help="Un día de clase; no se aceptan fechas futuras",
+            )
+            motivo = columna_motivo.text_input(
+                "Motivo",
+                key="just_motivo",
+                max_chars=config.MOTIVO_MAX,
+                placeholder="Certificado médico",
+                help=(
+                    f"Obligatorio, de {config.MOTIVO_MIN} a {config.MOTIVO_MAX} caracteres"
+                ),
+            )
+            enviado = st.form_submit_button("Justificar falta", key="btn_justificar")
+
+        if not enviado:
+            return
+
+        # El reloj se lee AQUÍ, al pulsar el botón, y se pasa al servicio como parámetro.
+        hoy = _ahora().date()
+        try:
+            registro = self._servicio_asistencia.justificar_falta(codigo, fecha, motivo, hoy)
+        except ErrorSCA as error:
+            st.error(error.mensaje)
+            return
+        except sqlite3.Error:
+            st.error(MENSAJE_ERROR_BD)
+            return
+        st.success(
+            f"Falta justificada: {registro.fecha.strftime('%d/%m/%Y')} — estado final: "
+            f"**{_texto_estado(registro.estado)}**, motivo: «{registro.motivo}»"
+        )
+        st.info(
+            "Una falta justificada cuenta como asistencia "
+            f"({config.PESO_JUSTIFICADA}) y no suma al máximo de faltas (RF4.1, RF4.5): "
+            "vuelva a calcular el porcentaje en la pestaña Historial."
+        )
+
     # ------------------------------------------------------------ CU03 + CU04
     def pantalla_historial(self) -> None:
         """Historial de un estudiante con filtro opcional por fechas (CU03) y,
         con el botón "Calcular porcentaje", su porcentaje de asistencia (CU04).
 
-        Cubre: RF3.1, RF3.2, RF3.3, RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RNF2.1
+        La tabla incluye la columna Motivo, que muestra el motivo de las faltas
+        justificadas con CU06 (RF2.7) y queda vacía en los demás registros.
+
+        Cubre: RF2.7, RF3.1, RF3.2, RF3.3, RF4.1, RF4.2, RF4.3, RF4.4, RF4.5, RNF2.1
         """
         st.subheader("Consultar historial")
         codigo = self._selector_estudiante("hist_estudiante")
@@ -337,6 +409,7 @@ class InterfazUsuario:
                         "Día": _DIAS_SEMANA[r.fecha.weekday()],
                         "Hora de llegada": _texto_hora(r.hora_llegada),
                         "Estado": _texto_estado(r.estado),
+                        "Motivo": r.motivo or "",
                     }
                     for r in registros
                 ],
@@ -432,7 +505,9 @@ def _barra_lateral() -> None:
             f"- **Tolerancia:** {config.TOLERANCIA_MINUTOS} min\n"
             f"- **Asistencia mínima:** {_texto_porcentaje(config.UMBRAL_MINIMO)}\n"
             f"- **Máximo de faltas:** {config.MAX_FALTAS}\n"
-            f"- **Peso tardanza / justificada:** {config.PESO_TARDANZA} / {config.PESO_JUSTIFICADA}"
+            f"- **Peso tardanza / justificada:** {config.PESO_TARDANZA} / {config.PESO_JUSTIFICADA}\n"
+            f"- **Motivo de la justificación:** de {config.MOTIVO_MIN} a "
+            f"{config.MOTIVO_MAX} caracteres"
         )
         st.divider()
         st.markdown(f"**Hora del sistema:** {_ahora().strftime('%d/%m/%Y %H:%M')}")
@@ -445,7 +520,7 @@ def _barra_lateral() -> None:
 
 
 def main() -> None:
-    """Punto de entrada: arma la interfaz y dibuja las tres pestañas."""
+    """Punto de entrada: arma la interfaz y dibuja las cuatro pestañas."""
     st.set_page_config(page_title="Control de Asistencia", layout="wide")
     st.title("Sistema de Control de Asistencia")
 
@@ -454,13 +529,15 @@ def main() -> None:
     interfaz = InterfazUsuario(*_crear_servicios(ruta_bd))
 
     _barra_lateral()
-    pestana_estudiantes, pestana_asistencia, pestana_historial = st.tabs(
-        ["Estudiantes", "Asistencia", "Historial"]
+    pestana_estudiantes, pestana_asistencia, pestana_justificar, pestana_historial = st.tabs(
+        ["Estudiantes", "Asistencia", "Justificar", "Historial"]
     )
     with pestana_estudiantes:
         interfaz.pantalla_estudiantes()
     with pestana_asistencia:
         interfaz.pantalla_asistencia()
+    with pestana_justificar:
+        interfaz.pantalla_justificacion()
     with pestana_historial:
         interfaz.pantalla_historial()
 

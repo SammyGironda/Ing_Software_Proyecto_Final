@@ -3,6 +3,8 @@
 Clases: ServicioEstudiantes (CU01) y ServicioAsistencia (CU02, CU03, CU04)
 (ver docs/diagramas/clases_capas.puml, paquete "Control").
 ★ ServicioAsistencia.registrar_asistencia() es el módulo 1 de McCabe: V(G) = 6.
+ServicioAsistencia.justificar_falta() (CU06, RF2.7) NO es módulo ★, aunque su V(G) también
+sea 6: los dos módulos analizados son los que fija CLAUDE.md.
 
 La lógica nunca lee el reloj: fecha y hora llegan siempre como parámetros.
 Las dependencias (repositorios, horario y calculadora) se reciben en el constructor.
@@ -11,11 +13,15 @@ Las dependencias (repositorios, horario y calculadora) se reciben en el construc
 from datetime import date, time
 from typing import Optional
 
+import config
 from sca.calculadora import CalculadoraAsistencia
 from sca.excepciones import (
     AsistenciaDuplicada,
+    DatosInvalidos,
     EstudianteDuplicado,
     EstudianteNoEncontrado,
+    FaltaNoJustificable,
+    FechaNoJustificable,
     FueraDeHorario,
     RangoFechasInvalido,
 )
@@ -30,9 +36,31 @@ from sca.persistencia import RepositorioAsistencias, RepositorioEstudiantes
 from sca.validador import ValidadorEstudiante
 
 
+# Mensajes de los dos motivos por los que una fecha no se puede justificar (RF2.7).
+MENSAJE_FECHA_FUTURA = "No se puede justificar una fecha futura"
+MENSAJE_SIN_CLASE = "Esa fecha no fue día de clase: no hay falta que justificar"
+
+
 def _normalizar_espacios(texto: str) -> str:
     """Quita los espacios de los extremos y deja uno solo entre palabras."""
     return " ".join(texto.split())
+
+
+def _validar_motivo(motivo: str) -> None:
+    """Valida el motivo de una justificación: obligatorio y con el largo de config.py.
+
+    Es una función privada del módulo (como _normalizar_espacios) para que
+    justificar_falta() se lea de corrido; no es una clase del diagrama.
+
+    Cubre: RF2.7
+    """
+    if not motivo:
+        raise DatosInvalidos("Motivo: es obligatorio")
+    if not config.MOTIVO_MIN <= len(motivo) <= config.MOTIVO_MAX:
+        raise DatosInvalidos(
+            f"Motivo: debe tener entre {config.MOTIVO_MIN} "
+            f"y {config.MOTIVO_MAX} caracteres"
+        )
 
 
 class ServicioEstudiantes:
@@ -86,10 +114,11 @@ class ServicioEstudiantes:
 class ServicioAsistencia:
     """Registro de asistencia, historial y porcentaje de un estudiante.
 
-    Solo registrar_asistencia() valida el horario de clase; las consultas funcionan
-    a cualquier hora (RNF2.1).
+    Solo registrar_asistencia() valida el horario de clase; las consultas y la
+    justificación de faltas funcionan a cualquier hora y cualquier día (RNF2.1, RF2.7).
 
-    Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RF3.1, RF3.2, RF4.1-RF4.5, RNF1.6, RNF2.1
+    Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RF2.7, RF3.1, RF3.2, RF4.1-RF4.5,
+    RNF1.6, RNF2.1
     """
 
     def __init__(
@@ -144,6 +173,64 @@ class ServicioAsistencia:
             estado=estado,
         )
         return self._repo_asistencias.guardar(registro)
+
+    def justificar_falta(
+        self,
+        codigo: str,
+        fecha: date,
+        motivo: str,
+        hoy: date,
+    ) -> RegistroAsistencia:
+        """Justifica una falta de una fecha pasada o de hoy, y devuelve el registro guardado (CU06).
+
+        Es un trámite administrativo, no tomar asistencia: se puede hacer a cualquier hora y
+        cualquier día, así que NO se valida el horario de clase (RF2.5 no aplica). Lo único que
+        se exige de la fecha es que no sea futura y que haya sido día de clase.
+
+        Si el estudiante ya tiene un registro AUSENTE en esa fecha, pasa a JUSTIFICADO con su
+        motivo. Si no tiene ningún registro, se crea uno JUSTIFICADO con la hora de inicio de la
+        clase (la justificación cubre la sesión completa). Si el registro es Presente, Tardanza o
+        ya está justificado, se rechaza: no hay falta que justificar.
+
+        `hoy` llega como parámetro: la lógica nunca lee el reloj (solo app.py lo hace).
+
+        Cubre: RF2.7
+        """
+        motivo = _normalizar_espacios(motivo)
+        _validar_motivo(motivo)
+
+        estudiante = self._repo_estudiantes.buscar_por_codigo(codigo)
+        if estudiante is None:
+            raise EstudianteNoEncontrado()
+
+        if fecha > hoy:
+            raise FechaNoJustificable(MENSAJE_FECHA_FUTURA)
+
+        if not self._horario.es_dia_de_clase(fecha):
+            raise FechaNoJustificable(MENSAJE_SIN_CLASE)
+
+        registro = self._repo_asistencias.buscar_por_fecha(codigo, fecha)
+        if registro is None:
+            # No se pasó lista ese día (o nunca se registró a este estudiante): se crea la
+            # falta justificada con la hora de inicio de la clase.
+            nuevo = RegistroAsistencia(
+                codigo_estudiante=codigo,
+                fecha=fecha,
+                hora_llegada=self._horario.hora_inicio,
+                estado=EstadoAsistencia.JUSTIFICADO,
+                motivo=motivo,
+            )
+            return self._repo_asistencias.guardar(nuevo)
+
+        if registro.estado != EstadoAsistencia.AUSENTE:
+            raise FaltaNoJustificable(
+                f"Ese día el estudiante figura como {registro.estado.value.capitalize()}: "
+                "no es una falta sin justificar"
+            )
+
+        return self._repo_asistencias.actualizar_estado(
+            registro, EstadoAsistencia.JUSTIFICADO, motivo
+        )
 
     def consultar_historial(
         self,

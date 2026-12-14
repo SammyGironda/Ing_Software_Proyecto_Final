@@ -23,6 +23,7 @@ hide empty members
 class InterfazUsuario {
   + pantalla_estudiantes() : None
   + pantalla_asistencia() : None
+  + pantalla_justificacion() : None
   + pantalla_historial() : None
   - _selector_estudiante(clave: str) : Optional[str]
   - _mostrar_resultado(resultado: ResultadoAsistencia) : None
@@ -41,6 +42,7 @@ class ServicioAsistencia {
   - horario : HorarioClase
   - calculadora : CalculadoraAsistencia
   + registrar_asistencia(codigo: str, fecha: date, hora_llegada: time, estado: EstadoAsistencia) : RegistroAsistencia
+  + justificar_falta(codigo: str, fecha: date, motivo: str, hoy: date) : RegistroAsistencia
   + consultar_historial(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
   + obtener_porcentaje(codigo: str, desde: date = None, hasta: date = None) : ResultadoAsistencia
 }
@@ -58,6 +60,7 @@ class HorarioClase {
   + hora_inicio : time = 08:00
   + hora_fin : time = 10:00
   + tolerancia_min : int = 10
+  + es_dia_de_clase(fecha: date) : bool
   + esta_dentro(fecha: date, hora: time) : bool
   + es_tardanza(hora: time) : bool
 }
@@ -80,6 +83,7 @@ class RegistroAsistencia {
   + hora_llegada : time
   + estado : EstadoAsistencia
   + id : int = None
+  + motivo : str = None
   + __post_init__() : None
 }
 
@@ -126,6 +130,8 @@ class RepositorioAsistencias {
   - bd : BaseDatos
   + guardar(registro: RegistroAsistencia) : RegistroAsistencia
   + existe(codigo: str, fecha: date) : bool
+  + buscar_por_fecha(codigo: str, fecha: date) : Optional[RegistroAsistencia]
+  + actualizar_estado(registro: RegistroAsistencia, estado: EstadoAsistencia, motivo: str) : RegistroAsistencia
   + listar_por_estudiante(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
 }
 
@@ -139,6 +145,8 @@ class EstudianteNoEncontrado
 class FueraDeHorario
 class AsistenciaDuplicada
 class RangoFechasInvalido
+class FechaNoJustificable
+class FaltaNoJustificable
 
 ' ---------- Herencia ----------
 ErrorSCA <|-- DatosInvalidos
@@ -147,6 +155,8 @@ ErrorSCA <|-- EstudianteNoEncontrado
 ErrorSCA <|-- FueraDeHorario
 ErrorSCA <|-- AsistenciaDuplicada
 ErrorSCA <|-- RangoFechasInvalido
+ErrorSCA <|-- FechaNoJustificable
+ErrorSCA <|-- FaltaNoJustificable
 
 ' ---------- Asociaciones ----------
 InterfazUsuario --> "1" ServicioEstudiantes
@@ -173,6 +183,10 @@ ServicioAsistencia ..> ErrorSCA : lanza
 note right of ServicioAsistencia
   ★ registrar_asistencia()
   Módulo McCabe 1 · V(G) = 6
+  --
+  justificar_falta() (CU06 · RF2.7):
+  V(G) = 6, pero NO es módulo ★.
+  No valida el horario de clase
 end note
 
 note right of CalculadoraAsistencia

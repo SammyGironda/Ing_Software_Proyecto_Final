@@ -61,8 +61,11 @@ class RegistroAsistencia:
     """La asistencia de un estudiante en una fecha.
 
     El id lo asigna la base al guardar; por eso es opcional y va al final.
+    El motivo solo lo lleva una falta justificada por CU06 ("Certificado médico",
+    "Permiso"): un Justificado marcado durante la clase (CU02) lo deja en None.
+    Va después del id para no mover ningún argumento posicional ya existente.
 
-    Cubre: RF2.1, RNF1.4
+    Cubre: RF2.1, RF2.7, RNF1.4
     """
 
     codigo_estudiante: str
@@ -70,6 +73,7 @@ class RegistroAsistencia:
     hora_llegada: time
     estado: EstadoAsistencia
     id: Optional[int] = None
+    motivo: Optional[str] = None
 
     def __post_init__(self) -> None:
         """Verifica que el estado sea uno de la enumeración (RNF1.4).

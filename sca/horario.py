@@ -38,7 +38,7 @@ class HorarioClase:
 
     Las horas se comparan al minuto: se ignoran los segundos.
 
-    Cubre: RF2.2, RF2.5, RNF1.6
+    Cubre: RF2.2, RF2.5, RF2.7, RNF1.6
     """
 
     def __init__(
@@ -68,15 +68,25 @@ class HorarioClase:
         self.hora_fin = hora_fin
         self.tolerancia_min = tolerancia_min
 
+    def es_dia_de_clase(self, fecha: date) -> bool:
+        """Indica si esa fecha cae en uno de los días de clase configurados.
+
+        Lo usan el registro de asistencia (RF2.5, dentro de esta_dentro) y la
+        justificación de faltas (RF2.7), que exige que la fecha haya sido día de clase
+        pero NO mira la hora.
+
+        Cubre: RF2.5, RF2.7, RNF1.6
+        """
+        return fecha.weekday() in self.dias_clase
+
     def esta_dentro(self, fecha: date, hora: time) -> bool:
         """Indica si la fecha es día de clase y la hora está entre el inicio y el fin (ambos incluidos).
 
         Cubre: RF2.5, RNF1.6
         """
         hora = _sin_segundos(hora)
-        es_dia_de_clase = fecha.weekday() in self.dias_clase
         en_horario = self.hora_inicio <= hora <= self.hora_fin
-        return es_dia_de_clase and en_horario
+        return self.es_dia_de_clase(fecha) and en_horario
 
     def es_tardanza(self, hora: time) -> bool:
         """Indica si la hora de llegada es posterior al inicio más la tolerancia.

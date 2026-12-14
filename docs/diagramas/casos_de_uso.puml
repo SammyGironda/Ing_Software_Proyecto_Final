@@ -42,6 +42,8 @@ Ver porcentaje"
   usecase "CU04\nCalcular porcentaje\nde asistencia\n<size:10>RF4.1–RF4.5 · RNF2.1</size>" as CU04
 
   usecase "CU05\nValidar horario de clase\n<size:10>RF2.5 · RNF1.6</size>" as CU05
+
+  usecase "CU06\nJustificar falta\n<size:10>RF2.7 · RNF1.2 · RNF1.4 · RNF1.5 · RNF2.1</size>" as CU06
 }
 
 ' ---------- Actores ----------
@@ -49,6 +51,7 @@ Admin --> CU01
 Admin --> CU03
 Doc --> CU02
 Doc --> CU03
+Doc --> CU06
 
 ' ---------- Relaciones entre casos de uso ----------
 CU02 ..> CU05 : <<include>>
@@ -62,7 +65,17 @@ note bottom of CU04
   CU05 tampoco: lo incluye CU02
 end note
 
+' ---------- Justificar no pasa por el horario ----------
+note right of CU06
+  CU06 NO incluye CU05: justificar una falta
+  es un trámite administrativo (el certificado
+  llega después de la clase), así que se puede
+  hacer cualquier día y a cualquier hora.
+  De la fecha solo exige que no sea futura
+  y que haya sido día de clase (RF2.7)
+end note
+
 ' ---------- Disponibilidad ----------
-note "RNF2 Disponibilidad: el sistema funciona en todo momento.\nSolo el registro de asistencia se limita a los días\nde clase, de 08:00 a 10:00 (CU05)." as N1
+note "RNF2 Disponibilidad: el sistema funciona en todo momento.\nSolo el registro de asistencia (CU02) se limita a los días\nde clase, de 08:00 a 10:00 (CU05). Consultar, calcular\ny justificar funcionan a cualquier hora." as N1
 
 @enduml

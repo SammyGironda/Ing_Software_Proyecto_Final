@@ -4,15 +4,15 @@ rootdir: D:\DOCUMENTOS\Desktop\UMSA\8th-Semester\Ing-Web\ProyectoFinal\control_a
 configfile: pytest.ini
 testpaths: tests
 plugins: anyio-4.16.0, cov-7.1.0
-collected 109 items
+collected 140 items
 
-tests\test_caja_blanca_calculo.py ........                               [  7%]
-tests\test_caja_blanca_registro.py ......                                [ 12%]
-tests\test_caja_negra.py ............................................... [ 55%]
-................                                                         [ 70%]
-tests\test_config.py ..                                                  [ 72%]
-tests\test_interfaz.py .........                                         [ 80%]
-tests\test_persistencia.py .....................                         [100%]
+tests\test_caja_blanca_calculo.py ........                               [  5%]
+tests\test_caja_blanca_registro.py ......                                [ 10%]
+tests\test_caja_negra.py ............................................... [ 43%]
+..................................                                       [ 67%]
+tests\test_config.py ..                                                  [ 69%]
+tests\test_interfaz.py ...........                                       [ 77%]
+tests\test_persistencia.py ................................              [100%]
 
 =============================== tests coverage ================================
 _______________ coverage: platform win32, python 3.12.9-final-0 _______________
@@ -21,12 +21,12 @@ Name                  Stmts   Miss Branch BrPart  Cover   Missing
 -----------------------------------------------------------------
 sca\__init__.py           0      0      0      0   100%
 sca\calculadora.py       39      0     14      0   100%
-sca\excepciones.py       18      0      0      0   100%
-sca\horario.py           30      0      4      0   100%
-sca\modelo.py            41      0      2      0   100%
-sca\persistencia.py      97      0     16      0   100%
-sca\servicios.py         55      0     14      0   100%
+sca\excepciones.py       22      0      0      0   100%
+sca\horario.py           31      0      4      0   100%
+sca\modelo.py            42      0      2      0   100%
+sca\persistencia.py     120      0     20      0   100%
+sca\servicios.py         80      0     28      0   100%
 sca\validador.py         22      0     12      0   100%
 -----------------------------------------------------------------
-TOTAL                   302      0     62      0   100%
-============================= 109 passed in 8.21s =============================
+TOTAL                   356      0     80      0   100%
+============================= 140 passed in 8.66s =============================

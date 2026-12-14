@@ -10,7 +10,7 @@ from typing import Optional
 class ErrorSCA(Exception):
     """Base de todos los errores de negocio. Guarda un mensaje listo para mostrar.
 
-    Cubre: RF1.2, RF1.3, RF2.3, RF2.4, RF2.5, RF3.2 (a través de sus subclases)
+    Cubre: RF1.2, RF1.3, RF2.3, RF2.4, RF2.5, RF2.7, RF3.2 (a través de sus subclases)
     """
 
     mensaje_por_defecto = "Error en el sistema de control de asistencia"
@@ -72,3 +72,23 @@ class RangoFechasInvalido(ErrorSCA):
     """
 
     mensaje_por_defecto = "La fecha 'desde' no puede ser posterior a la fecha 'hasta'"
+
+
+class FechaNoJustificable(ErrorSCA):
+    """La fecha que se quiere justificar es futura o no fue día de clase.
+
+    Cada caso llega con su propio mensaje (ver sca/servicios.py).
+
+    Cubre: RF2.7
+    """
+
+    mensaje_por_defecto = "No se puede justificar esa fecha"
+
+
+class FaltaNoJustificable(ErrorSCA):
+    """Ese día no hay una falta que justificar: el registro es Presente, Tardanza o ya Justificado.
+
+    Cubre: RF2.7
+    """
+
+    mensaje_por_defecto = "Ese día no hay una falta que justificar"

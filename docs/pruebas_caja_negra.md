@@ -5,10 +5,12 @@ aceptación de las secciones 3 (RF) y 4 (RNF) de `docs/requerimientos.md`. Está
 `tests/test_caja_negra.py`, una función por fila, con el ID en el nombre
 (por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`).
 
-Son **65 casos (CN01–CN65)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
+Son **79 casos (CN01–CN79)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
 real (`app.py`) con `streamlit.testing.v1.AppTest`, sin navegador, y están en `tests/test_interfaz.py`:
-CN51–CN56, CN62, CN63 y CN65. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son las de RF2.6
-y usan además un reloj simulado, así que no dependen de la hora a la que se corran las pruebas.
+CN51–CN56, CN62, CN63, CN65, CN77 y CN78. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son
+las de RF2.6 y usan además un reloj simulado, así que no dependen de la hora a la que se corran las
+pruebas. CN66–CN79 son las de RF2.7 (justificar una falta): no necesitan reloj simulado porque la fecha
+de hoy entra al servicio como parámetro.
 
 ## Técnicas
 
@@ -30,6 +32,9 @@ y usan además un reloj simulado, así que no dependen de la hora a la que se co
 | Porcentaje | ≥ 70 % → Regular | < 70 % → No alcanza | 70,00 % y 69,99 % |
 | Ausencias | ≤ 3 | > 3 → No alcanza | 3 y 4 faltas |
 | Fecha y hora del registro (RF2.6) | Hoy, o una fecha y hora ya pasadas | Fecha futura; hora futura del día de hoy | Hoy 08:00 (pasada) y hoy 09:00 (futura) siendo las 08:05 |
+| Fecha a justificar (RF2.7) | Un día de clase de hoy o anterior | Fecha futura; día que no fue de clase | Hoy y mañana; martes (sin clase) |
+| Registro a justificar (RF2.7) | Ausente, o ningún registro ese día | Presente, Tardanza o ya Justificado | — |
+| Motivo (RF2.7) | De 3 a 200 caracteres | Vacío, solo espacios, menos de 3, más de 200 | 2, 3, 200 y 201 caracteres |
 
 ## Casos de prueba
 
@@ -104,11 +109,25 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN63 | RF4.4, RF4.5 | PE | Interfaz, pestaña Historial: 10 Presentes y 4 Ausencias, botón Calcular porcentaje | En pantalla: 71,43 %, el desglose por estado y el motivo "Supera el máximo de faltas" |
 | CN64 | RF1.1, RF1.2 | PE | Código "  1234567  ", nombres "  José   María ", apellidos "De    la   Cruz" | Se guardan normalizados: "1234567", "José María", "De la Cruz" |
 | CN65 | RF1.1 | PE | Interfaz: un registro correcto y se miran los campos del formulario | Los tres campos quedan vacíos, listos para el siguiente estudiante |
+| CN66 | RF2.7 | PE | Ausente del lunes 07/12; se justifica con "Certificado médico" (hoy: lunes 14/12) | Pasa a Justificado, guarda el motivo y conserva su hora de llegada |
+| CN67 | RF2.7 | PE | Sin ningún registro el lunes 07/12; se justifica | Se crea un registro Justificado con hora 08:00 (inicio de clase) y su motivo |
+| CN68 | RF2.7 | VL | Fecha = hoy (lunes 14/12, día de clase) | Se acepta: el permiso puede llegar el mismo día |
+| CN69 | RF2.7 | VL | Fecha = mañana (martes 15/12), hoy es lunes 14/12 | `FechaNoJustificable` "No se puede justificar una fecha futura"; no se guarda nada |
+| CN70 | RF2.7, RF2.5, RNF1.6 | PE | Martes 15/12 ya pasado (día sin clase), hoy es miércoles 16/12 | `FechaNoJustificable` "Esa fecha no fue día de clase"; no se guarda nada |
+| CN71 | RF2.7 | PE | Registro Presente (08:05), Tardanza (08:30) y ya Justificado | `FaltaNoJustificable` en los tres casos, con el estado en el mensaje; el motivo sigue vacío |
+| CN72 | RF2.7 | PE | Código "9999999" (no registrado) | `EstudianteNoEncontrado`; no se guarda nada |
+| CN73 | RF2.7 | PE | Motivo "" y motivo "   " (solo espacios) | `DatosInvalidos` "Motivo: es obligatorio"; no se guarda nada |
+| CN74 | RF2.7 | VL | Motivo de 2, 3, 200 y 201 caracteres | 3 y 200 se aceptan; 2 y 201 dan `DatosInvalidos` "entre 3 y 200 caracteres" |
+| CN75 | RF2.7, RNF2.1 | PE | Domingo 20/12 a las 23:00: registrar asistencia y justificar el lunes 14/12 | Registrar asistencia da `FueraDeHorario`, pero la justificación se guarda igual |
+| CN76 | RF2.7, RF4.1, RF4.3, RF4.5 | PE | Punta a punta: 12 Presentes y 4 Ausencias; se justifica una ausencia | Antes: 75 %, 4 ausencias, No alcanza el mínimo ("Supera el máximo de faltas"). Después: 81,25 %, 3 ausencias, 1 justificado, **Regular** |
+| CN77 | RF2.7, RF3.1 | PE | Interfaz, pestaña Justificar: ausencia del lunes 07/12 y motivo "Certificado médico" | Confirmación en pantalla, el registro queda Justificado y el motivo aparece en la columna Motivo del historial |
+| CN78 | RF2.7 | PE | Interfaz, pestaña Justificar: martes 08/12 (día sin clase) | Error en español "no fue día de clase", ninguna confirmación y no se guarda nada |
+| CN79 | RF2.7, RF3.1 | PE | Motivo `'; DROP TABLE asistencias;--` | Se guarda como texto literal (consulta parametrizada), la tabla `asistencias` sigue intacta y el historial devuelve el motivo igual |
 
 (*) RF3.3: el texto "Sin registros en el período" lo muestra la interfaz (`pantalla_historial()`).
 CN35 verifica que el servicio devuelve una lista vacía sin error; CN51 verifica el texto en la pantalla.
 
-Las pruebas de pantalla (CN51–CN56, CN62, CN63 y CN65) usan `streamlit.testing.v1.AppTest`, que ejecuta
+Las pruebas de pantalla (CN51–CN56, CN62, CN63, CN65, CN77 y CN78) usan `streamlit.testing.v1.AppTest`, que ejecuta
 `app.py` sin navegador, sobre una base temporal: la prueba reemplaza `config.RUTA_BD` solo mientras dura,
 así nunca se toca `data/asistencia.db`. Las de RF2.6 reemplazan además `datetime.now()` por un reloj
 simulado, sin tocar `app.py`.
@@ -137,23 +156,24 @@ filas de los IDs que lleva su nombre, y en ninguna otra.
 | RF2.2 | CN20, CN21, CN27, CN53 |
 | RF2.3 | CN22, CN23 |
 | RF2.4 | CN24 |
-| RF2.5 | CN25–CN30 |
+| RF2.5 | CN25–CN30, CN70 |
 | RF2.6 | CN53–CN56 |
-| RF3.1 | CN31, CN62 |
+| RF2.7 | CN66–CN79 |
+| RF3.1 | CN31, CN62, CN77, CN79 |
 | RF3.2 | CN32–CN34 |
 | RF3.3 | **CN51** (pantalla), CN35 (servicio) |
-| RF4.1 | CN36–CN38 |
+| RF4.1 | CN36–CN38, CN76 |
 | RF4.2 | CN39 |
-| RF4.3 | CN40, CN41 |
+| RF4.3 | CN40, CN41, CN76 |
 | RF4.4 | CN42, CN63 |
-| RF4.5 | CN43–CN45, CN63 |
+| RF4.5 | CN43–CN45, CN63, CN76 |
 | RNF1.1 | CN15, CN57, CN60 (y `test_persistencia.py`) |
 | RNF1.2 | CN22, CN58 (y `test_persistencia.py`) |
 | RNF1.3 | CN24, CN59 (y `test_persistencia.py`) |
 | RNF1.4 | CN46, CN61, CN62 (y `test_persistencia.py`) |
 | RNF1.5 | CN47 (y `test_persistencia.py`) |
-| RNF1.6 | CN25–CN29 |
-| RNF2.1 | CN48 |
+| RNF1.6 | CN25–CN29, CN70 |
+| RNF2.1 | CN48, CN75 |
 | RNF2.2 | CN49 (además, demostración con el wifi apagado) |
 | RNF2.3 | CN50 (y `test_persistencia.py`) |
 
@@ -164,6 +184,7 @@ Las pruebas escriben a mano los valores de la sección 2 de la especificación (
 (inyección de dependencias). Así, las pruebas siguen verificando la especificación aunque se cambie
 `config.py`. La única que avisa de ese cambio es `tests/test_config.py::test_config_coincide_con_especificacion`.
 
-**Excepción:** `ValidadorEstudiante` tiene métodos estáticos que leen `config.py` directamente, así que no
-se les puede inyectar nada. Si se cambian `CODIGO_*` o `NOMBRE_*` en `config.py`, además de la prueba de
-config pueden fallar algunas de CN02–CN14.
+**Excepción:** `ValidadorEstudiante` tiene métodos estáticos que leen `config.py` directamente, y la
+validación del motivo (`_validar_motivo()` en `sca/servicios.py`) también, así que no se les puede
+inyectar nada. Si se cambian `CODIGO_*` o `NOMBRE_*` en `config.py` pueden fallar algunas de CN02–CN14,
+y si se cambian `MOTIVO_MIN` o `MOTIVO_MAX`, CN73 y CN74; además de la prueba de config.

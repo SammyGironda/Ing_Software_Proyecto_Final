@@ -19,13 +19,15 @@ combinación de aristas que no se puede obtener sumando o restando los otros cam
 camino independiente, cada decisión se prueba por su lado verdadero y por su lado falso.
 
 Convención: **V** = la condición es verdadera, **F** = es falsa. Los números de línea son los del
-archivo real: `registrar_asistencia()` empieza en la línea 107 de `sca/servicios.py` y
+archivo real: `registrar_asistencia()` empieza en la línea 136 de `sca/servicios.py` y
 `calcular_porcentaje()` en la 45 de `sca/calculadora.py`, igual que los informa radon.
 
-**Las correcciones de la revisión (fase 6A) no cambiaron estos dos métodos.** `registrar_asistencia()`
-se corrió 7 líneas hacia abajo porque creció el encabezado del archivo, pero su código es el mismo:
-los nodos, las aristas y V(G) siguen siendo N = 11, E = 15, P = 5 → **6** y N = 19, E = 25, P = 7 → **8**.
-La regla nueva de RF2.6 vive en `app.py`, no en el servicio, justamente para no tocar su complejidad.
+**Ni las correcciones de la revisión (fase 6A) ni RF2.7 (fase 7.1) cambiaron estos dos métodos.**
+`registrar_asistencia()` se corrió otras 29 líneas hacia abajo (de la 107 a la 136) porque arriba
+entraron los imports y la validación del motivo, pero su código es exactamente el mismo: los nodos,
+las aristas y V(G) siguen siendo N = 11, E = 15, P = 5 → **6** y N = 19, E = 25, P = 7 → **8**.
+La regla de RF2.6 vive en `app.py` y la de RF2.7 en un método aparte (`justificar_falta()`),
+justamente para no tocar la complejidad de los dos módulos ★.
 
 ---
 
@@ -34,46 +36,46 @@ La regla nueva de RF2.6 vive en `app.py`, no en el servicio, justamente para no 
 ### 1.1 Código con líneas numeradas (`sca/servicios.py`)
 
 ```python
-107      def registrar_asistencia(
-108          self,
-109          codigo: str,
-110          fecha: date,
-111          hora_llegada: time,
-112          estado: EstadoAsistencia,
-113      ) -> RegistroAsistencia:
-114          """★ Registra la asistencia de un estudiante en una fecha y devuelve el registro guardado.
-115
-116          Módulo McCabe 1: 5 decisiones (D1-D5), V(G) = 6.
-117
-118          Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RNF1.6
-119          """
-120          estudiante = self._repo_estudiantes.buscar_por_codigo(codigo)
-121          # D1: el estudiante no existe (RF2.4)
-122          if estudiante is None:
-123              raise EstudianteNoEncontrado()
-124
-125          # D2: no está dentro del horario de clase (RF2.5, RNF1.6)
-126          if not self._horario.esta_dentro(fecha, hora_llegada):
-127              raise FueraDeHorario()
-128
-129          # D3: ya existe un registro de este estudiante en esa fecha (RF2.3)
-130          if self._repo_asistencias.existe(codigo, fecha):
-131              raise AsistenciaDuplicada()
-132
-133          # D4: el estado elegido es PRESENTE
-134          if estado == EstadoAsistencia.PRESENTE:
-135              # D5: llegó después de la tolerancia -> se guarda como TARDANZA (RF2.2)
-136              if self._horario.es_tardanza(hora_llegada):
-137                  estado = EstadoAsistencia.TARDANZA
-138
-139          # Guarda y devuelve el registro con su id (RF2.1)
-140          registro = RegistroAsistencia(
-141              codigo_estudiante=codigo,
-142              fecha=fecha,
-143              hora_llegada=hora_llegada,
-144              estado=estado,
-145          )
-146          return self._repo_asistencias.guardar(registro)
+136      def registrar_asistencia(
+137          self,
+138          codigo: str,
+139          fecha: date,
+140          hora_llegada: time,
+141          estado: EstadoAsistencia,
+142      ) -> RegistroAsistencia:
+143          """★ Registra la asistencia de un estudiante en una fecha y devuelve el registro guardado.
+144
+145          Módulo McCabe 1: 5 decisiones (D1-D5), V(G) = 6.
+146
+147          Cubre: RF2.1, RF2.2, RF2.3, RF2.4, RF2.5, RNF1.6
+148          """
+149          estudiante = self._repo_estudiantes.buscar_por_codigo(codigo)
+150          # D1: el estudiante no existe (RF2.4)
+151          if estudiante is None:
+152              raise EstudianteNoEncontrado()
+153
+154          # D2: no está dentro del horario de clase (RF2.5, RNF1.6)
+155          if not self._horario.esta_dentro(fecha, hora_llegada):
+156              raise FueraDeHorario()
+157
+158          # D3: ya existe un registro de este estudiante en esa fecha (RF2.3)
+159          if self._repo_asistencias.existe(codigo, fecha):
+160              raise AsistenciaDuplicada()
+161
+162          # D4: el estado elegido es PRESENTE
+163          if estado == EstadoAsistencia.PRESENTE:
+164              # D5: llegó después de la tolerancia -> se guarda como TARDANZA (RF2.2)
+165              if self._horario.es_tardanza(hora_llegada):
+166                  estado = EstadoAsistencia.TARDANZA
+167
+168          # Guarda y devuelve el registro con su id (RF2.1)
+169          registro = RegistroAsistencia(
+170              codigo_estudiante=codigo,
+171              fecha=fecha,
+172              hora_llegada=hora_llegada,
+173              estado=estado,
+174          )
+175          return self._repo_asistencias.guardar(registro)
 ```
 
 ### 1.2 Nodos
@@ -82,32 +84,32 @@ Un nodo es una sentencia, o un bloque de sentencias seguidas sin decisiones en m
 
 | Nodo | Líneas | Contenido | ¿Decisión? |
 | --- | --- | --- | --- |
-| 1 | 120–122 | Buscar al estudiante y evaluar `estudiante is None` | **D1** |
-| 2 | 123 | `raise EstudianteNoEncontrado()` | |
-| 3 | 126 | `not self._horario.esta_dentro(fecha, hora_llegada)` | **D2** |
-| 4 | 127 | `raise FueraDeHorario()` | |
-| 5 | 130 | `self._repo_asistencias.existe(codigo, fecha)` | **D3** |
-| 6 | 131 | `raise AsistenciaDuplicada()` | |
-| 7 | 134 | `estado == EstadoAsistencia.PRESENTE` | **D4** |
-| 8 | 136 | `self._horario.es_tardanza(hora_llegada)` | **D5** |
-| 9 | 137 | `estado = EstadoAsistencia.TARDANZA` | |
-| 10 | 140–146 | Crear el registro, guardarlo y devolverlo | |
+| 1 | 149–151 | Buscar al estudiante y evaluar `estudiante is None` | **D1** |
+| 2 | 152 | `raise EstudianteNoEncontrado()` | |
+| 3 | 155 | `not self._horario.esta_dentro(fecha, hora_llegada)` | **D2** |
+| 4 | 156 | `raise FueraDeHorario()` | |
+| 5 | 159 | `self._repo_asistencias.existe(codigo, fecha)` | **D3** |
+| 6 | 160 | `raise AsistenciaDuplicada()` | |
+| 7 | 163 | `estado == EstadoAsistencia.PRESENTE` | **D4** |
+| 8 | 165 | `self._horario.es_tardanza(hora_llegada)` | **D5** |
+| 9 | 166 | `estado = EstadoAsistencia.TARDANZA` | |
+| 10 | 169–175 | Crear el registro, guardarlo y devolverlo | |
 | 11 | — | Fin del método (salida por `return` o por excepción) | |
 
 ### 1.3 Grafo de flujo
 
 ```mermaid
 flowchart TD
-    N1{"1 · D1: ¿estudiante es None?<br/>L120-122"}
-    N2["2 · raise EstudianteNoEncontrado<br/>L123"]
-    N3{"3 · D2: ¿fuera del horario de clase?<br/>L126"}
-    N4["4 · raise FueraDeHorario<br/>L127"]
-    N5{"5 · D3: ¿ya hay registro ese día?<br/>L130"}
-    N6["6 · raise AsistenciaDuplicada<br/>L131"]
-    N7{"7 · D4: ¿estado es PRESENTE?<br/>L134"}
-    N8{"8 · D5: ¿es tardanza?<br/>L136"}
-    N9["9 · estado = TARDANZA<br/>L137"]
-    N10["10 · crear, guardar y devolver el registro<br/>L140-146"]
+    N1{"1 · D1: ¿estudiante es None?<br/>L149-151"}
+    N2["2 · raise EstudianteNoEncontrado<br/>L152"]
+    N3{"3 · D2: ¿fuera del horario de clase?<br/>L155"}
+    N4["4 · raise FueraDeHorario<br/>L156"]
+    N5{"5 · D3: ¿ya hay registro ese día?<br/>L159"}
+    N6["6 · raise AsistenciaDuplicada<br/>L160"]
+    N7{"7 · D4: ¿estado es PRESENTE?<br/>L163"}
+    N8{"8 · D5: ¿es tardanza?<br/>L165"}
+    N9["9 · estado = TARDANZA<br/>L166"]
+    N10["10 · crear, guardar y devolver el registro<br/>L169-175"]
     N11(("11 · fin"))
 
     N1 -->|V| N2
@@ -158,7 +160,7 @@ Regiones del grafo:
 | R5 | 8 → 9 → 10 y 8 → 10 (D5) |
 | R6 | Región exterior |
 
-radon da el mismo valor: `M 107:4 ServicioAsistencia.registrar_asistencia - B (6)` (ver `docs/evidencias/radon.txt`).
+radon da el mismo valor: `M 136:4 ServicioAsistencia.registrar_asistencia - B (6)` (ver `docs/evidencias/radon.txt`).
 
 ### 1.6 Caminos independientes y datos de prueba
 
@@ -445,6 +447,17 @@ Paso a paso, sin determinante:
 | V(G) calculado a mano = radon | 6 = 6 y 8 = 8 | `docs/evidencias/radon.txt` |
 | Un test por camino independiente | 6 CB_R + 8 CB_C, todos en verde | `docs/evidencias/pytest.txt` |
 | Cobertura de ramas de los métodos ★ con solo las pruebas CB | 100 % (ninguna línea de los dos métodos en "Missing") | `docs/evidencias/cobertura_caja_blanca.txt` |
+| Complejidad del paquete `sca/` | 64 bloques analizados, promedio **A (2,30)**. Los únicos bloques con letra B son los dos métodos ★ (8 y 6), `justificar_falta()` (6) y la clase `CalculadoraAsistencia` (6, que es el valor de su método ★); todo lo demás es A | `docs/evidencias/radon.txt` |
+
+**`justificar_falta()` (RF2.7) no es un módulo ★.** radon le da `B (6)`, el mismo valor que a
+`registrar_asistencia()`, porque también tiene 5 decisiones de una sola condición: ¿el estudiante no
+existe?, ¿la fecha es futura?, ¿no fue día de clase?, ¿no hay registro ese día?, ¿el registro no es una
+ausencia? (la validación del motivo está aparte, en `_validar_motivo()`, con V(G) = 3). Se deja anotado
+porque aparece en la salida de radon, pero el análisis de caminos de este documento es el de los dos
+métodos marcados con ★ en el diagrama de clases. Por eso en `docs/evidencias/cobertura_caja_blanca.txt`
+el archivo `sca/servicios.py` aparece con 49 %: las pruebas CB solo recorren `registrar_asistencia()`
+(sus líneas 136–175 no están en "Missing"); `justificar_falta()` se verifica con las pruebas de caja
+negra CN66–CN79.
 
 Las pruebas inyectan `HorarioClase` y `CalculadoraAsistencia` con los valores de la especificación
 (ver `tests/conftest.py`), así que los caminos y sus datos no cambian aunque se modifique `config.py`.

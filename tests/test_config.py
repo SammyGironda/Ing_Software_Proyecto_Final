@@ -34,6 +34,9 @@ def test_config_coincide_con_especificacion():
     assert config.CODIGO_MAX_DIGITOS == 10
     assert config.NOMBRE_MIN == 2
     assert config.NOMBRE_MAX == 50
+    # Motivo de la justificación de una falta (RF2.7)
+    assert config.MOTIVO_MIN == 3
+    assert config.MOTIVO_MAX == 200
     # Filtro del historial y espera de la base (parámetros de la interfaz y la persistencia)
     assert config.DIAS_FILTRO_HISTORIAL == 30
     assert config.TIMEOUT_BD_SEGUNDOS == 10.0

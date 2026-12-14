@@ -16,6 +16,7 @@ import pytest
 from sca.excepciones import (
     AsistenciaDuplicada,
     DatosInvalidos,
+    ErrorSCA,
     EstudianteDuplicado,
     EstudianteNoEncontrado,
 )
@@ -131,6 +132,123 @@ def test_RNF1_4_fecha_no_iso_al_guardar_da_datos_invalidos(repo_asistencias, est
     with pytest.raises(DatosInvalidos):
         repo_asistencias.guardar(registro)
     assert _contar(bd, "asistencias") == 0
+
+
+@pytest.mark.parametrize(
+    "estado, motivo, caso",
+    [
+        ("PRESENTE", "Certificado médico", "un presente no puede llevar motivo"),
+        ("TARDANZA", "Certificado médico", "una tardanza tampoco"),
+        ("AUSENTE", "Certificado médico", "una ausencia sin justificar tampoco"),
+    ],
+)
+def test_RNF1_4_motivo_solo_en_justificado_falla(bd, estudiante, estado, motivo, caso):
+    """El CHECK deja el motivo (RF2.7) solo en una falta justificada, ni con SQL directo."""
+    conexion = bd.conectar()
+    with pytest.raises(sqlite3.IntegrityError):
+        with conexion:
+            conexion.execute(
+                "INSERT INTO asistencias "
+                "(codigo_estudiante, fecha, hora_llegada, estado, motivo) "
+                "VALUES (?, '2026-12-14', '08:00:00', ?, ?)",
+                (estudiante.codigo, estado, motivo),
+            )
+    assert _contar(bd, "asistencias") == 0
+
+
+@pytest.mark.parametrize("largo, se_acepta", [(2, False), (3, True), (200, True), (201, False)])
+def test_RNF1_4_motivo_fuera_de_los_limites_falla(bd, estudiante, largo, se_acepta):
+    """El CHECK también aplica los límites de largo del motivo (3 a 200 caracteres)."""
+    conexion = bd.conectar()
+    insertar = (
+        "INSERT INTO asistencias (codigo_estudiante, fecha, hora_llegada, estado, motivo) "
+        "VALUES (?, '2026-12-14', '08:00:00', 'JUSTIFICADO', ?)"
+    )
+    if se_acepta:
+        with conexion:
+            conexion.execute(insertar, (estudiante.codigo, "a" * largo))
+        assert _contar(bd, "asistencias") == 1
+        return
+    with pytest.raises(sqlite3.IntegrityError):
+        with conexion:
+            conexion.execute(insertar, (estudiante.codigo, "a" * largo))
+    assert _contar(bd, "asistencias") == 0
+
+
+# ---------------------------------------------------------------- RF2.7
+def test_RF2_7_RNF1_5_actualizar_estado_sin_filas_avisa(repo_asistencias, estudiante, bd):
+    """Si el registro desaparece entre la lectura y el UPDATE, avisa en español.
+
+    Simula dos instancias de la aplicación: una lee el registro y la otra lo borra antes de
+    que la primera lo actualice. Sin esto, el UPDATE no modificaría ninguna fila y la
+    pantalla diría que la falta quedó justificada.
+    """
+    guardado = repo_asistencias.guardar(
+        _registro(estudiante.codigo, estado=EstadoAsistencia.AUSENTE)
+    )
+    leido = repo_asistencias.buscar_por_fecha(estudiante.codigo, LUNES)
+    assert leido == guardado
+
+    conexion = bd.conectar()
+    with conexion:  # la "otra instancia" borra la fila
+        conexion.execute("DELETE FROM asistencias WHERE id = ?", (guardado.id,))
+
+    with pytest.raises(ErrorSCA, match="el registro cambió mientras se guardaba"):
+        repo_asistencias.actualizar_estado(
+            leido, EstadoAsistencia.JUSTIFICADO, "Certificado médico"
+        )
+    assert _contar(bd, "asistencias") == 0
+
+
+def test_RF2_7_RNF1_4_buscar_por_fecha_con_fila_danada_da_datos_invalidos(
+    repo_asistencias, estudiante, bd
+):
+    """Una fila con el estado dañado no revienta la justificación: da DatosInvalidos.
+
+    La fila se inserta con el CHECK desactivado, que es como quedaría una base editada
+    por fuera o creada por una versión anterior.
+    """
+    conexion = bd.conectar()
+    conexion.execute("PRAGMA ignore_check_constraints = ON")
+    with conexion:
+        conexion.execute(
+            "INSERT INTO asistencias (codigo_estudiante, fecha, hora_llegada, estado) "
+            "VALUES (?, '2026-12-14', '08:00:00', 'TARDE')",
+            (estudiante.codigo,),
+        )
+
+    with pytest.raises(DatosInvalidos, match="registro dañado"):
+        repo_asistencias.buscar_por_fecha(estudiante.codigo, LUNES)
+
+
+def test_RF2_7_RNF1_4_actualizar_estado_con_motivo_invalido_da_datos_invalidos(
+    repo_asistencias, estudiante, bd
+):
+    """Si un motivo demasiado largo llegara hasta la base, el CHECK lo rechaza traducido.
+
+    Se salta la validación del servicio a propósito: la base es la última defensa (RNF1.4)
+    y su error tiene que llegar a la pantalla en español.
+    """
+    guardado = repo_asistencias.guardar(
+        _registro(estudiante.codigo, estado=EstadoAsistencia.AUSENTE)
+    )
+
+    with pytest.raises(DatosInvalidos):
+        repo_asistencias.actualizar_estado(
+            guardado, EstadoAsistencia.JUSTIFICADO, "a" * 201
+        )
+
+    [sin_cambios] = repo_asistencias.listar_por_estudiante(estudiante.codigo)
+    assert sin_cambios.estado is EstadoAsistencia.AUSENTE
+    assert sin_cambios.motivo is None
+
+
+def test_RF2_7_buscar_por_fecha_devuelve_none_si_no_hay_registro(repo_asistencias, estudiante):
+    """buscar_por_fecha() distingue "no hay registro" de "hay uno": devuelve None."""
+    assert repo_asistencias.buscar_por_fecha(estudiante.codigo, LUNES) is None
+    guardado = repo_asistencias.guardar(_registro(estudiante.codigo))
+    assert repo_asistencias.buscar_por_fecha(estudiante.codigo, LUNES) == guardado
+    assert repo_asistencias.buscar_por_fecha(estudiante.codigo, MIERCOLES) is None
 
 
 # ---------------------------------------------------------------- RNF1.5

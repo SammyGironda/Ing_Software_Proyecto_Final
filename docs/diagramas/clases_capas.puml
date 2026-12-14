@@ -31,6 +31,7 @@ package "Frontera" {
   class InterfazUsuario <<boundary>> {
     + pantalla_estudiantes() : None
     + pantalla_asistencia() : None
+    + pantalla_justificacion() : None
     + pantalla_historial() : None
     - _selector_estudiante(clave: str) : Optional[str]
     - _mostrar_resultado(resultado: ResultadoAsistencia) : None
@@ -52,6 +53,7 @@ package "Control" {
     - horario : HorarioClase
     - calculadora : CalculadoraAsistencia
     + registrar_asistencia(codigo: str, fecha: date, hora_llegada: time, estado: EstadoAsistencia) : RegistroAsistencia
+    + justificar_falta(codigo: str, fecha: date, motivo: str, hoy: date) : RegistroAsistencia
     + consultar_historial(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
     + obtener_porcentaje(codigo: str, desde: date = None, hasta: date = None) : ResultadoAsistencia
   }
@@ -69,6 +71,7 @@ package "Control" {
     + hora_inicio : time = 08:00
     + hora_fin : time = 10:00
     + tolerancia_min : int = 10
+    + es_dia_de_clase(fecha: date) : bool
     + esta_dentro(fecha: date, hora: time) : bool
     + es_tardanza(hora: time) : bool
   }
@@ -94,6 +97,7 @@ package "Entidad" {
     + hora_llegada : time
     + estado : EstadoAsistencia
     + id : int = None
+    + motivo : str = None
     + __post_init__() : None
   }
 
@@ -143,6 +147,8 @@ package "Persistencia" {
     - bd : BaseDatos
     + guardar(registro: RegistroAsistencia) : RegistroAsistencia
     + existe(codigo: str, fecha: date) : bool
+    + buscar_por_fecha(codigo: str, fecha: date) : Optional[RegistroAsistencia]
+    + actualizar_estado(registro: RegistroAsistencia, estado: EstadoAsistencia, motivo: str) : RegistroAsistencia
     + listar_por_estudiante(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
   }
 }
@@ -159,6 +165,8 @@ package "Excepciones" {
   class FueraDeHorario <<exception>>
   class AsistenciaDuplicada <<exception>>
   class RangoFechasInvalido <<exception>>
+  class FechaNoJustificable <<exception>>
+  class FaltaNoJustificable <<exception>>
 }
 
 ErrorSCA <|-- DatosInvalidos
@@ -167,6 +175,8 @@ ErrorSCA <|-- EstudianteNoEncontrado
 ErrorSCA <|-- FueraDeHorario
 ErrorSCA <|-- AsistenciaDuplicada
 ErrorSCA <|-- RangoFechasInvalido
+ErrorSCA <|-- FechaNoJustificable
+ErrorSCA <|-- FaltaNoJustificable
 
 ' ===================== RELACIONES =====================
 ' Frontera -> Control
@@ -203,6 +213,12 @@ note right of ServicioAsistencia
   ★ registrar_asistencia()
   Módulo McCabe 1 · V(G) = 6
   RF2.1–RF2.5 · RNF1.6
+  --
+  justificar_falta() (CU06 · RF2.7)
+  también da V(G) = 6, pero NO es módulo ★.
+  No valida el horario de clase (RF2.5 no aplica:
+  justificar es un trámite administrativo) y
+  recibe la fecha de hoy como parámetro
 end note
 
 note right of CalculadoraAsistencia
@@ -238,10 +254,13 @@ note bottom of ValidadorEstudiante
 end note
 
 note bottom of BaseDatos
-  Lee de config.py la ruta de la base y el tiempo
-  de espera si otro proceso la tiene ocupada.
+  Lee de config.py la ruta de la base, el tiempo
+  de espera si otro proceso la tiene ocupada y el
+  largo del motivo de la justificación (RF2.7).
   Mantiene UNA conexión compartida, con
-  PRAGMA foreign_keys = ON (RNF1.3)
+  PRAGMA foreign_keys = ON (RNF1.3).
+  El CHECK del motivo solo lo admite en un
+  registro JUSTIFICADO
 end note
 
 @enduml

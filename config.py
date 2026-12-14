@@ -60,6 +60,17 @@ NOMBRE_MIN = 2
 NOMBRE_MAX = 50
 
 # ---------------------------------------------------------------------------
+# Justificación de faltas (RF2.7)
+# ---------------------------------------------------------------------------
+
+# Largo mínimo del motivo de la justificación ("Certificado médico", "Permiso").
+# El motivo es obligatorio: un texto vacío o de menos caracteres se rechaza.
+MOTIVO_MIN = 3
+
+# Largo máximo del motivo de la justificación.
+MOTIVO_MAX = 200
+
+# ---------------------------------------------------------------------------
 # Disponibilidad (RNF2.1)
 # ---------------------------------------------------------------------------
 

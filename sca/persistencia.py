@@ -5,7 +5,7 @@ alguien se salte la lógica de los servicios:
 - PRIMARY KEY NOT NULL en el código del estudiante, con CHECK de formato (RNF1.1, RF1.2)
 - UNIQUE (codigo_estudiante, fecha)                  (RNF1.2)
 - FOREIGN KEY hacia estudiantes + PRAGMA foreign_keys (RNF1.3)
-- CHECK del estado y del formato ISO de fecha y hora (RNF1.4)
+- CHECK del estado, del formato ISO de fecha y hora, y del motivo (RNF1.4)
 - cada escritura dentro de una transacción           (RNF1.5)
 
 Cuando la base rechaza una escritura, guardar() traduce el sqlite3.IntegrityError al
@@ -24,6 +24,7 @@ import config
 from sca.excepciones import (
     AsistenciaDuplicada,
     DatosInvalidos,
+    ErrorSCA,
     EstudianteDuplicado,
     EstudianteNoEncontrado,
 )
@@ -34,6 +35,15 @@ MEMORIA = ":memory:"
 
 # Mensaje para una fila que la base ya tenía guardada con datos dañados (H04 de la revisión).
 MENSAJE_REGISTRO_DANADO = "Hay un registro dañado en la base"
+
+# Mensaje para un UPDATE que no encontró su fila: otra instancia borró el registro entre
+# la lectura y la escritura (RF2.7).
+MENSAJE_REGISTRO_DESAPARECIDO = (
+    "No se pudo justificar la falta: el registro cambió mientras se guardaba. Intente de nuevo."
+)
+
+# Columnas de una asistencia, en el orden en que las leen los dos métodos de consulta.
+COLUMNAS_ASISTENCIA = "id, codigo_estudiante, fecha, hora_llegada, estado, motivo"
 
 
 class BaseDatos:
@@ -90,10 +100,15 @@ class BaseDatos:
         se considera cumplido: con "=" una fecha como 'hoy' pasaría. Así solo entran fechas
         ISO reales ('2026-02-31' se rechaza) y horas ISO con hora, minuto y segundo.
 
-        Cubre: RF1.2, RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF2.3
+        El motivo (RF2.7) solo puede existir en una falta justificada y con el largo
+        permitido: así la base impide que un Presente o una Tardanza lleven motivo. Puede ser
+        NULL porque un Justificado marcado durante la clase (CU02) no lleva motivo.
+
+        Cubre: RF1.2, RF2.7, RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF2.3
         """
         # La lista del CHECK sale del enum: una sola fuente para los estados válidos.
         estados_validos = ", ".join(f"'{estado.value}'" for estado in EstadoAsistencia)
+        justificado = EstadoAsistencia.JUSTIFICADO.value
         conexion = self.conectar()
         with conexion:
             conexion.execute(
@@ -120,6 +135,12 @@ class BaseDatos:
                                              '[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*'
                                              AND time(hora_llegada) IS NOT NULL),
                     estado            TEXT NOT NULL CHECK (estado IN ({estados_validos})),
+                    motivo            TEXT
+                                      CHECK (motivo IS NULL
+                                             OR (estado = '{justificado}'
+                                                 AND length(trim(motivo))
+                                                     BETWEEN {config.MOTIVO_MIN}
+                                                         AND {config.MOTIVO_MAX})),
                     UNIQUE (codigo_estudiante, fecha)
                 )
                 """
@@ -214,12 +235,24 @@ class RepositorioEstudiantes:
         )
 
 
+def _registro_desde_fila(fila: tuple) -> RegistroAsistencia:
+    """Arma un RegistroAsistencia con una fila leída con COLUMNAS_ASISTENCIA."""
+    return RegistroAsistencia(
+        id=fila[0],
+        codigo_estudiante=fila[1],
+        fecha=date.fromisoformat(fila[2]),
+        hora_llegada=time.fromisoformat(fila[3]),
+        estado=EstadoAsistencia(fila[4]),
+        motivo=fila[5],
+    )
+
+
 class RepositorioAsistencias:
     """Lectura y escritura de asistencias en la base.
 
     Fecha y hora se guardan como texto ISO ("2026-12-14", "08:05:00"), que ordena bien.
 
-    Cubre: RF2.1, RF2.3, RF3.1, RF3.2, RNF1.2, RNF1.3, RNF1.4, RNF1.5
+    Cubre: RF2.1, RF2.3, RF2.7, RF3.1, RF3.2, RNF1.2, RNF1.3, RNF1.4, RNF1.5
     """
 
     def __init__(self, bd: BaseDatos):
@@ -233,19 +266,21 @@ class RepositorioAsistencias:
         sqlite3.IntegrityError se traduce aquí al error de negocio que corresponde
         (AsistenciaDuplicada, EstudianteNoEncontrado o DatosInvalidos).
 
-        Cubre: RF2.1, RF2.3, RF2.4, RNF1.2, RNF1.3, RNF1.4, RNF1.5
+        Cubre: RF2.1, RF2.3, RF2.4, RF2.7, RNF1.2, RNF1.3, RNF1.4, RNF1.5
         """
         conexion = self._bd.conectar()
         try:
             with conexion:
                 cursor = conexion.execute(
-                    "INSERT INTO asistencias (codigo_estudiante, fecha, hora_llegada, estado) "
-                    "VALUES (?, ?, ?, ?)",
+                    "INSERT INTO asistencias "
+                    "(codigo_estudiante, fecha, hora_llegada, estado, motivo) "
+                    "VALUES (?, ?, ?, ?, ?)",
                     (
                         registro.codigo_estudiante,
                         registro.fecha.isoformat(),
                         registro.hora_llegada.isoformat(),
                         registro.estado.value,
+                        registro.motivo,
                     ),
                 )
         except sqlite3.IntegrityError as error:
@@ -274,8 +309,7 @@ class RepositorioAsistencias:
         Cubre: RF3.1, RF3.2
         """
         consulta = (
-            "SELECT id, codigo_estudiante, fecha, hora_llegada, estado "
-            "FROM asistencias WHERE codigo_estudiante = ?"
+            f"SELECT {COLUMNAS_ASISTENCIA} FROM asistencias WHERE codigo_estudiante = ?"
         )
         parametros: list = [codigo]
         if desde is not None:
@@ -290,15 +324,52 @@ class RepositorioAsistencias:
         # fila con fecha, hora o estado inválidos. Sin esto, saldría un ValueError crudo
         # en la pantalla; así la interfaz muestra un mensaje en español.
         try:
-            return [
-                RegistroAsistencia(
-                    id=fila[0],
-                    codigo_estudiante=fila[1],
-                    fecha=date.fromisoformat(fila[2]),
-                    hora_llegada=time.fromisoformat(fila[3]),
-                    estado=EstadoAsistencia(fila[4]),
-                )
-                for fila in filas
-            ]
+            return [_registro_desde_fila(fila) for fila in filas]
         except ValueError as error:
             raise DatosInvalidos(MENSAJE_REGISTRO_DANADO) from error
+
+    def buscar_por_fecha(self, codigo: str, fecha: date) -> Optional[RegistroAsistencia]:
+        """Devuelve el registro de ese estudiante en esa fecha, o None si no tiene ninguno.
+
+        Lo usa la justificación de una falta (RF2.7), que necesita el estado actual del
+        registro, no solo saber si existe (para eso está existe()).
+
+        Cubre: RF2.7
+        """
+        fila = self._bd.conectar().execute(
+            f"SELECT {COLUMNAS_ASISTENCIA} FROM asistencias "
+            "WHERE codigo_estudiante = ? AND fecha = ?",
+            (codigo, fecha.isoformat()),
+        ).fetchone()
+        if fila is None:
+            return None
+        try:
+            return _registro_desde_fila(fila)
+        except ValueError as error:
+            raise DatosInvalidos(MENSAJE_REGISTRO_DANADO) from error
+
+    def actualizar_estado(
+        self, registro: RegistroAsistencia, estado: EstadoAsistencia, motivo: str
+    ) -> RegistroAsistencia:
+        """Cambia el estado y el motivo de un registro ya guardado, y lo devuelve actualizado.
+
+        Lo usa la justificación de una falta (RF2.7). La escritura va dentro de una transacción
+        (RNF1.5) y el sqlite3.IntegrityError se traduce igual que en guardar(): si el CHECK del
+        motivo o del estado rechaza el cambio, sale DatosInvalidos y no un error crudo. Si el
+        UPDATE no modificó ninguna fila (otra instancia borró el registro entre la lectura y la
+        escritura), avisa con un ErrorSCA en español en vez de dar por guardado el cambio.
+
+        Cubre: RF2.7, RNF1.4, RNF1.5
+        """
+        conexion = self._bd.conectar()
+        try:
+            with conexion:
+                cursor = conexion.execute(
+                    "UPDATE asistencias SET estado = ?, motivo = ? WHERE id = ?",
+                    (estado.value, motivo, registro.id),
+                )
+        except sqlite3.IntegrityError as error:
+            raise _error_de_negocio_asistencia(error) from error
+        if cursor.rowcount == 0:
+            raise ErrorSCA(MENSAJE_REGISTRO_DESAPARECIDO)
+        return replace(registro, estado=estado, motivo=motivo)

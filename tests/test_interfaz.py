@@ -30,6 +30,8 @@ RUTA_APP = Path(__file__).resolve().parent.parent / "app.py"
 # Lunes 14/12/2026, día de clase de la especificación.
 LUNES = date(2026, 12, 14)
 LUNES_SIGUIENTE = date(2026, 12, 21)
+LUNES_ANTERIOR = date(2026, 12, 7)
+MARTES_ANTERIOR = date(2026, 12, 8)  # martes: no es día de clase
 
 
 @pytest.fixture
@@ -84,6 +86,20 @@ def _con_estudiante(ruta: Path) -> None:
     bd = BaseDatos(str(ruta))
     RepositorioEstudiantes(bd).guardar(
         Estudiante(codigo="1234567", nombres="Ana María", apellidos="Quispe Mamani")
+    )
+    bd.conectar().close()
+
+
+def _con_ausencia(ruta: Path, fecha: date) -> None:
+    """Deja en la base temporal una ausencia del estudiante de prueba en esa fecha."""
+    bd = BaseDatos(str(ruta))
+    RepositorioAsistencias(bd).guardar(
+        RegistroAsistencia(
+            codigo_estudiante="1234567",
+            fecha=fecha,
+            hora_llegada=time(8, 0),
+            estado=EstadoAsistencia.AUSENTE,
+        )
     )
     bd.conectar().close()
 
@@ -281,3 +297,44 @@ def test_CN65_RF1_1_el_formulario_se_limpia_tras_un_registro_correcto(ruta_bd):
     assert not app.exception
     assert [error.value for error in app.error] == ["Código: es obligatorio"]
     assert len(_estudiantes_guardados(ruta_bd)) == 1
+
+
+# ====================================== RF2.7 — Justificar una falta desde la pantalla
+MOTIVO = "Certificado médico"
+
+
+def test_CN77_RF2_7_RF3_1_justificar_desde_la_pantalla_y_ver_el_motivo(ruta_bd, reloj):
+    """Se justifica una ausencia pasada: cambia el estado y el motivo aparece en el historial."""
+    _con_estudiante(ruta_bd)
+    _con_ausencia(ruta_bd, LUNES_ANTERIOR)
+
+    app = _abrir_app()
+    app.date_input(key="just_fecha").set_value(LUNES_ANTERIOR)
+    app.text_input(key="just_motivo").input(MOTIVO)
+    app.button(key="btn_justificar").click().run()
+
+    assert not app.exception
+    assert any("Falta justificada" in exito.value for exito in app.success)
+    [registro] = _asistencias_guardadas(ruta_bd)
+    assert registro.estado is EstadoAsistencia.JUSTIFICADO
+    assert registro.motivo == MOTIVO
+    # El motivo se ve en la tabla del historial (la última tabla: la primera es la de
+    # estudiantes, de la pestaña Estudiantes)
+    tabla = app.dataframe[-1].value
+    assert list(tabla["Motivo"]) == [MOTIVO]
+    assert list(tabla["Estado"]) == ["Justificado"]
+
+
+def test_CN78_RF2_7_dia_sin_clase_se_rechaza_en_pantalla(ruta_bd, reloj):
+    """Un martes pasado no fue día de clase: error en español en pantalla y nada se guarda."""
+    _con_estudiante(ruta_bd)
+
+    app = _abrir_app()
+    app.date_input(key="just_fecha").set_value(MARTES_ANTERIOR)
+    app.text_input(key="just_motivo").input(MOTIVO)
+    app.button(key="btn_justificar").click().run()
+
+    assert not app.exception
+    assert any("no fue día de clase" in error.value for error in app.error)
+    assert len(app.success) == 0
+    assert _asistencias_guardadas(ruta_bd) == []
