@@ -13,6 +13,7 @@ data/*.db
 htmlcov/
 .pytest_cache/
 
-# Claude Code (preferencias personales)
-#CLAUDE.md
-#.gitignore
+# Archivos del proceso de desarrollo: NO son parte de la entrega.
+# Siguen existiendo en el disco para seguir trabajando por fases.
+CLAUDE.md
+docs/prompts_por_fase.md

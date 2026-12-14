@@ -30,7 +30,7 @@ rectangle "Sistema de Control de Asistencia (SCA)" {
 
   usecase "CU01\nRegistrar estudiante\n<size:10>RF1.1–RF1.4 · RNF1.1 · RNF1.5 · RNF2.1</size>" as CU01
 
-  usecase "CU02\nRegistrar asistencia\n<size:10>RF2.1–RF2.4 · RNF1.2–RNF1.5</size>" as CU02
+  usecase "CU02\nRegistrar asistencia\n<size:10>RF2.1–RF2.4 · RF2.6 · RNF1.2–RNF1.5</size>" as CU02
 
   usecase CU03 as "CU03
 Consultar historial
@@ -53,6 +53,14 @@ Doc --> CU03
 ' ---------- Relaciones entre casos de uso ----------
 CU02 ..> CU05 : <<include>>
 CU04 ..> CU03 : <<extend>>\ncondición: el docente\npulsa “Calcular porcentaje”
+
+' ---------- Sin actor propio ----------
+note bottom of CU04
+  CU04 no se conecta a ningún actor:
+  el Docente llega a él por el «extend» de CU03
+  (punto de extensión "Ver porcentaje").
+  CU05 tampoco: lo incluye CU02
+end note
 
 ' ---------- Disponibilidad ----------
 note "RNF2 Disponibilidad: el sistema funciona en todo momento.\nSolo el registro de asistencia se limita a los días\nde clase, de 08:00 a 10:00 (CU05)." as N1

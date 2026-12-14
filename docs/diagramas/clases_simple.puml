@@ -24,6 +24,8 @@ class InterfazUsuario {
   + pantalla_estudiantes() : None
   + pantalla_asistencia() : None
   + pantalla_historial() : None
+  - _selector_estudiante(clave: str) : Optional[str]
+  - _mostrar_resultado(resultado: ResultadoAsistencia) : None
 }
 
 class ServicioEstudiantes {
@@ -73,11 +75,12 @@ class Estudiante {
 }
 
 class RegistroAsistencia {
-  + id : int
   + codigo_estudiante : str
   + fecha : date
   + hora_llegada : time
   + estado : EstadoAsistencia
+  + id : int = None
+  + __post_init__() : None
 }
 
 enum EstadoAsistencia {
@@ -106,6 +109,7 @@ enum CondicionAsistencia {
 
 class BaseDatos {
   - ruta : str
+  - conexion : Connection
   + conectar() : Connection
   + crear_esquema() : None
 }
@@ -122,10 +126,13 @@ class RepositorioAsistencias {
   - bd : BaseDatos
   + guardar(registro: RegistroAsistencia) : RegistroAsistencia
   + existe(codigo: str, fecha: date) : bool
-  + listar_por_estudiante(codigo: str, desde: date, hasta: date) : list[RegistroAsistencia]
+  + listar_por_estudiante(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
 }
 
-class ErrorSCA
+class ErrorSCA {
+  + mensaje : str
+  + {static} mensaje_por_defecto : str
+}
 class DatosInvalidos
 class EstudianteDuplicado
 class EstudianteNoEncontrado
@@ -174,10 +181,16 @@ note right of CalculadoraAsistencia
 end note
 
 note bottom of HorarioClase
-  Valores por defecto leídos de config.py.
-  dias_clase: el constructor convierte los nombres
-  ("lunes", "miercoles"...) a números (0 = lunes);
-  un nombre inválido lanza ValueError
+  Días y horario de clase y tolerancia, leídos
+  de config.py. dias_clase: el constructor convierte
+  los nombres ("lunes", "miercoles"...) a números
+  (0 = lunes); un nombre inválido lanza ValueError
+end note
+
+note top of InterfazUsuario
+  Único punto que lee el reloj (datetime.now()):
+  RF2.6 (fecha y hora del sistema, nada futuro,
+  modo corrección) se aplica aquí
 end note
 
 @enduml

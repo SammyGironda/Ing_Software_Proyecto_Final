@@ -32,6 +32,8 @@ package "Frontera" {
     + pantalla_estudiantes() : None
     + pantalla_asistencia() : None
     + pantalla_historial() : None
+    - _selector_estudiante(clave: str) : Optional[str]
+    - _mostrar_resultado(resultado: ResultadoAsistencia) : None
   }
 }
 
@@ -87,11 +89,12 @@ package "Entidad" {
   }
 
   class RegistroAsistencia <<entity>> {
-    + id : int
     + codigo_estudiante : str
     + fecha : date
     + hora_llegada : time
     + estado : EstadoAsistencia
+    + id : int = None
+    + __post_init__() : None
   }
 
   enum EstadoAsistencia {
@@ -123,6 +126,7 @@ package "Entidad" {
 package "Persistencia" {
   class BaseDatos {
     - ruta : str
+    - conexion : Connection
     + conectar() : Connection
     + crear_esquema() : None
   }
@@ -139,13 +143,16 @@ package "Persistencia" {
     - bd : BaseDatos
     + guardar(registro: RegistroAsistencia) : RegistroAsistencia
     + existe(codigo: str, fecha: date) : bool
-    + listar_por_estudiante(codigo: str, desde: date, hasta: date) : list[RegistroAsistencia]
+    + listar_por_estudiante(codigo: str, desde: date = None, hasta: date = None) : list[RegistroAsistencia]
   }
 }
 
 ' ===================== EXCEPCIONES =====================
 package "Excepciones" {
-  class ErrorSCA <<exception>>
+  class ErrorSCA <<exception>> {
+    + mensaje : str
+    + {static} mensaje_por_defecto : str
+  }
   class DatosInvalidos <<exception>>
   class EstudianteDuplicado <<exception>>
   class EstudianteNoEncontrado <<exception>>
@@ -202,17 +209,39 @@ note right of CalculadoraAsistencia
   ★ calcular_porcentaje()
   Módulo McCabe 2 · V(G) = 8
   RF4.1–RF4.5
+  Valores por defecto leídos de config.py:
+  umbral mínimo, máximo de faltas y pesos
+  de la tardanza y de la justificada
+end note
+
+note top of InterfazUsuario
+  Único punto que lee el reloj (datetime.now()).
+  Por eso RF2.6 (fecha y hora del sistema, nada
+  futuro, modo corrección) se aplica aquí y no
+  en registrar_asistencia(): así V(G) sigue en 6
 end note
 
 note bottom of HorarioClase
   Valores por defecto leídos de config.py:
-  días y horario de clase, tolerancia, umbral,
-  máximo de faltas, pesos de tardanza y de justificada
-  y formato del código.
+  días y horario de clase y tolerancia.
   dias_clase: el constructor convierte los nombres
   de config.py ("lunes", "miercoles"...) a números
   (0 = lunes ... 6 = domingo); un nombre inválido
   lanza ValueError con un mensaje claro
+end note
+
+note bottom of ValidadorEstudiante
+  Lee de config.py el formato de los datos
+  del estudiante: largo del código (solo dígitos)
+  y largo de nombres y apellidos.
+  Métodos estáticos: leen config.py en cada llamada
+end note
+
+note bottom of BaseDatos
+  Lee de config.py la ruta de la base y el tiempo
+  de espera si otro proceso la tiene ocupada.
+  Mantiene UNA conexión compartida, con
+  PRAGMA foreign_keys = ON (RNF1.3)
 end note
 
 @enduml

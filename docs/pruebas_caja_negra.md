@@ -3,8 +3,12 @@
 Las pruebas de caja negra se diseñan **sin mirar el código**, solo a partir de los criterios de
 aceptación de las secciones 3 (RF) y 4 (RNF) de `docs/requerimientos.md`. Están implementadas en
 `tests/test_caja_negra.py`, una función por fila, con el ID en el nombre
-(por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`). CN51 y CN52 se ejecutan sobre la
-pantalla real (`app.py`) y están en `tests/test_interfaz.py`.
+(por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`).
+
+Son **65 casos (CN01–CN65)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
+real (`app.py`) con `streamlit.testing.v1.AppTest`, sin navegador, y están en `tests/test_interfaz.py`:
+CN51–CN56, CN62, CN63 y CN65. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son las de RF2.6
+y usan además un reloj simulado, así que no dependen de la hora a la que se corran las pruebas.
 
 ## Técnicas
 
@@ -25,6 +29,7 @@ pantalla real (`app.py`) y están en `tests/test_interfaz.py`.
 | Rango de fechas | Sin rango, desde ≤ hasta | desde > hasta | desde = hasta |
 | Porcentaje | ≥ 70 % → Regular | < 70 % → No alcanza | 70,00 % y 69,99 % |
 | Ausencias | ≤ 3 | > 3 → No alcanza | 3 y 4 faltas |
+| Fecha y hora del registro (RF2.6) | Hoy, o una fecha y hora ya pasadas | Fecha futura; hora futura del día de hoy | Hoy 08:00 (pasada) y hoy 09:00 (futura) siendo las 08:05 |
 
 ## Casos de prueba
 
@@ -79,48 +84,73 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN43 | RF4.5 | VL | 9 P + 3 A (3 faltas) | 75 %, Regular |
 | CN44 | RF4.5 | VL | 12 P + 4 A (4 faltas y más de 70 %) | 75 %, No alcanza el mínimo, "Supera el máximo de faltas" |
 | CN45 | RF4.5 | PE | 2 P + 4 T + 4 J | 0 ausencias, 80 %, Regular (tardanzas y justificadas no son falta) |
-| CN46 | RNF1.4 | PE | Estado "TARDE" | `ValueError`; solo existen PRESENTE, TARDANZA, AUSENTE y JUSTIFICADO (**) |
+| CN46 | RNF1.4 | PE | Registrar asistencia con los estados "PRESENTE" (texto), "TARDE", `None` y `1` | `DatosInvalidos` en los cuatro casos, con los estados válidos en el mensaje; no se guarda nada (**) |
 | CN47 | RNF1.5 | PE | Un registro hecho; luego un duplicado, uno en martes y un estudiante con código "12" | Los tres se rechazan; el historial y la lista de estudiantes quedan iguales |
 | CN48 | RNF2.1 | PE | Domingo 20/12 a las 23:00 | Registrar un estudiante, consultar el historial y calcular el porcentaje funcionan; solo registrar asistencia da `FueraDeHorario` |
 | CN49 | RNF2.2 | PE | Red bloqueada: cualquier conexión de red falla | Se crea la base, se registran estudiante y asistencia, y se calcula el porcentaje |
 | CN50 | RNF2.3 | PE | Ruta `data/asistencia.db` que no existe (carpeta temporal) | Se crean la carpeta, el archivo y las tablas, y se puede registrar un estudiante |
 | CN51 | RF3.3 | PE | Interfaz, pestaña Historial: estudiante "1234567" sin registros | Se muestra el aviso "Sin registros en el período" |
 | CN52 | RF1.2 | VL | Interfaz, pestaña Estudiantes: código "12345" (5 dígitos), nombres y apellidos válidos | Se muestra un error que empieza por "Código", ninguna confirmación, y no se guarda nada |
+| CN53 | RF2.6, RF2.2 | PE | Interfaz: la pestaña se abre a las 08:05 y se pulsa Registrar 25 minutos después, sin tocar nada | Se guarda la hora del momento de pulsar (08:30) y el estado final es TARDANZA, no Presente 08:05 |
+| CN54 | RF2.6 | VL | Interfaz, modo corrección encendido: fecha del lunes siguiente (futura), hora válida | Error "La fecha no puede ser futura…"; no se guarda nada |
+| CN55 | RF2.6 | VL | Interfaz, modo corrección: hoy a las 09:00 cuando son las 08:05 | Error "La hora no puede ser futura…"; no se guarda nada |
+| CN56 | RF2.6 | PE | Interfaz, modo corrección: hoy a las 08:00, hora ya pasada (son las 08:05) | Se guarda con fecha de hoy, hora 08:00 y estado PRESENTE |
+| CN57 | RNF1.1 | PE | Dos instancias a la vez: la verificación previa no encuentra el código y la base sí lo tiene | `EstudianteDuplicado` con su mensaje en español, no `sqlite3.IntegrityError` |
+| CN58 | RNF1.2 | PE | Lo mismo con UNIQUE (estudiante, fecha): ya hay registro de ese lunes | `AsistenciaDuplicada`; sigue habiendo un solo registro |
+| CN59 | RNF1.3 | PE | El estudiante se borra entre la consulta y el guardado (clave foránea) | `EstudianteNoEncontrado`, no `sqlite3.IntegrityError` |
+| CN60 | RNF1.1, RF1.2 | PE, VL | SQL directo, saltándose los servicios: código `NULL`, vacío, "abc" y "12345" | La base rechaza los cuatro (`IntegrityError`) y la tabla queda vacía |
+| CN61 | RNF1.4 | PE, VL | SQL directo: fecha "hoy", "14/12/2026" y "2026-02-31"; hora "25:99" y "08:00" (sin segundos) | El CHECK de formato ISO rechaza los cinco y la tabla queda vacía |
+| CN62 | RF3.1, RNF1.4 | PE | Interfaz: una fila guardada con la fecha dañada y se abre la pestaña Historial | Error en español en pantalla ("registro dañado"), sin traceback |
+| CN63 | RF4.4, RF4.5 | PE | Interfaz, pestaña Historial: 10 Presentes y 4 Ausencias, botón Calcular porcentaje | En pantalla: 71,43 %, el desglose por estado y el motivo "Supera el máximo de faltas" |
+| CN64 | RF1.1, RF1.2 | PE | Código "  1234567  ", nombres "  José   María ", apellidos "De    la   Cruz" | Se guardan normalizados: "1234567", "José María", "De la Cruz" |
+| CN65 | RF1.1 | PE | Interfaz: un registro correcto y se miran los campos del formulario | Los tres campos quedan vacíos, listos para el siguiente estudiante |
 
 (*) RF3.3: el texto "Sin registros en el período" lo muestra la interfaz (`pantalla_historial()`).
 CN35 verifica que el servicio devuelve una lista vacía sin error; CN51 verifica el texto en la pantalla.
 
-CN51 y CN52 usan `streamlit.testing.v1.AppTest`, que ejecuta `app.py` sin navegador, sobre una base
-temporal: la prueba reemplaza `config.RUTA_BD` solo mientras dura, así nunca se toca `data/asistencia.db`.
+Las pruebas de pantalla (CN51–CN56, CN62, CN63 y CN65) usan `streamlit.testing.v1.AppTest`, que ejecuta
+`app.py` sin navegador, sobre una base temporal: la prueba reemplaza `config.RUTA_BD` solo mientras dura,
+así nunca se toca `data/asistencia.db`. Las de RF2.6 reemplazan además `datetime.now()` por un reloj
+simulado, sin tocar `app.py`.
 
-(**) RNF1.4: el CHECK de la base, que rechaza un estado inválido insertado con SQL directo, ya se prueba en
-`tests/test_persistencia.py::test_RNF1_4_estado_invalido_falla`.
+(**) RNF1.4: CN46 prueba el **sistema**, no la enumeración de Python: pide al servicio registrar cuatro
+estados que no son de la lista y espera un error de negocio (`DatosInvalidos`), que es lo que la interfaz
+puede mostrar. El CHECK de la base, que rechaza un estado inválido insertado con SQL directo, se prueba
+aparte en `tests/test_persistencia.py::test_RNF1_4_estado_invalido_falla`.
+
+CN57–CN61 atacan la base por fuera de los servicios (SQL directo o la verificación previa simulada): son
+las pruebas de que las reglas de RNF1 viven en la propia base y de que sus errores llegan traducidos al
+español, no como un `sqlite3.IntegrityError` crudo.
 
 ## Cobertura de los criterios de aceptación
 
+Esta tabla es la columna CN de la sección 2 de `docs/matriz_trazabilidad.md`: cada caso aparece en las
+filas de los IDs que lleva su nombre, y en ninguna otra.
+
 | Requerimiento | Casos |
 | --- | --- |
-| RF1.1 | CN01 |
-| RF1.2 | CN02–CN14, CN52 |
+| RF1.1 | CN01, CN64, CN65 |
+| RF1.2 | CN02–CN14, CN52, CN60, CN64 |
 | RF1.3 | CN15 |
 | RF1.4 | CN16 |
 | RF2.1 | CN17–CN19 |
-| RF2.2 | CN20, CN21, CN27 |
+| RF2.2 | CN20, CN21, CN27, CN53 |
 | RF2.3 | CN22, CN23 |
 | RF2.4 | CN24 |
 | RF2.5 | CN25–CN30 |
-| RF3.1 | CN31 |
+| RF2.6 | CN53–CN56 |
+| RF3.1 | CN31, CN62 |
 | RF3.2 | CN32–CN34 |
-| RF3.3 | CN35, CN51 |
+| RF3.3 | **CN51** (pantalla), CN35 (servicio) |
 | RF4.1 | CN36–CN38 |
 | RF4.2 | CN39 |
 | RF4.3 | CN40, CN41 |
-| RF4.4 | CN42 |
-| RF4.5 | CN43–CN45 |
-| RNF1.1 | CN15 (y `test_persistencia.py`) |
-| RNF1.2 | CN22 (y `test_persistencia.py`) |
-| RNF1.3 | CN24 (y `test_persistencia.py`) |
-| RNF1.4 | CN46 (y `test_persistencia.py`) |
+| RF4.4 | CN42, CN63 |
+| RF4.5 | CN43–CN45, CN63 |
+| RNF1.1 | CN15, CN57, CN60 (y `test_persistencia.py`) |
+| RNF1.2 | CN22, CN58 (y `test_persistencia.py`) |
+| RNF1.3 | CN24, CN59 (y `test_persistencia.py`) |
+| RNF1.4 | CN46, CN61, CN62 (y `test_persistencia.py`) |
 | RNF1.5 | CN47 (y `test_persistencia.py`) |
 | RNF1.6 | CN25–CN29 |
 | RNF2.1 | CN48 |
