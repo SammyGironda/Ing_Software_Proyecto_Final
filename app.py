@@ -520,8 +520,21 @@ class InterfazUsuario:
 
         Una clase sin registro del estudiante aparece como "Sin registro (cuenta como
         ausencia)": así se ve de dónde sale cada ausencia del desglose (RF4.6).
+
+        Si el historial tiene registros de fechas que no están en la lista (una justificación
+        de un día en que nadie registró asistencia), avisa que esos no entran al porcentaje:
+        así el historial y el porcentaje cuentan lo mismo a la vista.
         """
         st.markdown(f"**Lista de clases pasadas del período: {len(clases)}**")
+        fechas_de_clase = set(clases)
+        fuera_de_la_lista = sorted(r.fecha for r in registros if r.fecha not in fechas_de_clase)
+        if fuera_de_la_lista:
+            fechas = ", ".join(fecha.strftime("%d/%m/%Y") for fecha in fuera_de_la_lista)
+            st.caption(
+                f"{len(fuera_de_la_lista)} registro(s) del historial no entra(n) al porcentaje: "
+                "su fecha no está en la lista de clases (nadie registró asistencia ese día): "
+                f"{fechas}."
+            )
         if not clases:
             st.caption("Todavía no se registró asistencia de nadie en ninguna fecha del período.")
             return

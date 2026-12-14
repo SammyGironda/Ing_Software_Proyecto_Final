@@ -4,7 +4,8 @@
 
 > **Versión oficial.** Este archivo del repositorio es la especificación vigente del SCA.
 > Cualquier copia anterior en otra herramienta queda sin efecto: lo que no esté aquí, no es
-> requerimiento. Última actualización: 14/12/2026 (RF4.6: porcentaje sobre las clases pasadas).
+> requerimiento. Última actualización: 14/12/2026 (RF4.6: porcentaje sobre las clases pasadas; una base
+> anterior a RF4.6 se repara sola al abrirse).
 
 ## 1. Introducción
 
@@ -68,7 +69,7 @@ Los 4 requerimientos del enunciado se dividen en 20 sub-requerimientos. Cada uno
 | RF4.3 | Clasificar la condición por porcentaje | 70 % o más: Regular, con el motivo "Cumple la asistencia mínima". Menos de 70 %: No alcanza el mínimo, con el motivo "Porcentaje bajo el mínimo" |
 | RF4.4 | Mostrar el desglose por estado | Se muestran las cantidades de presentes, tardanzas, justificados y ausencias, y el total de clases pasadas; se indica cuántas de las ausencias son clases sin registro del estudiante |
 | RF4.5 | Marcar automáticamente el exceso de faltas | Con más de 3 ausencias, la condición es No alcanza el mínimo aunque el porcentaje sea de 70 % o más. Las tardanzas y las justificadas no cuentan como falta; una clase pasada sin registro del estudiante sí. Se muestra el motivo: exceso de faltas o porcentaje bajo el mínimo |
-| RF4.6 | Llevar la lista de clases pasadas | Cada vez que se registra la asistencia de al menos un estudiante (dentro de los días y del horario de clase, RF2.5), esa fecha se anota en la lista de clases, una sola vez aunque se registren muchos estudiantes. Justificar una falta (RF2.7) no anota una clase, y un registro de una fecha que no está en la lista no entra al cálculo. La lista se muestra en el historial, con lo que tiene el estudiante en cada clase |
+| RF4.6 | Llevar la lista de clases pasadas | Cada vez que se registra la asistencia de al menos un estudiante (dentro de los días y del horario de clase, RF2.5), esa fecha se anota en la lista de clases, una sola vez aunque se registren muchos estudiantes. Justificar una falta (RF2.7) no anota una clase, y un registro de una fecha que no está en la lista no entra al cálculo. La lista se muestra en el historial, con lo que tiene el estudiante en cada clase, y el historial avisa qué registros no entran al porcentaje porque su fecha no está en la lista. Al abrir una base cuyas asistencias tomadas en clase no estén en la lista (una base creada antes de RF4.6), sus fechas se anotan solas |
 
 ## 4. Requerimientos no funcionales
 
@@ -145,7 +146,7 @@ El sistema tiene 6 casos de uso: 4 salen directamente de los RF, CU05 es un caso
   2. Cuenta los registros por estado; cada clase sin registro del estudiante cuenta como ausencia (RF4.1, RF4.4).
   3. Aplica la fórmula de porcentaje sobre el total de clases pasadas (RF4.1).
   4. Clasifica la condición: con más de 3 faltas, o con menos de 70 %, No alcanza el mínimo; en otro caso, Regular (RF4.3, RF4.5).
-  5. Muestra porcentaje, condición, desglose y la lista de clases con lo que tiene el estudiante en cada una (RF4.4, RF4.6).
+  5. Muestra porcentaje, condición, desglose y la lista de clases con lo que tiene el estudiante en cada una (RF4.4, RF4.6). Si algún registro del historial es de una fecha que no está en la lista, avisa que no entra al porcentaje (RF4.6).
 - **Flujo alternativo:** 1a. No hubo ninguna clase en el período: devuelve 0 % y "Sin registros" (RF4.2).
 
 ### CU05 — Validar horario de clase
@@ -234,7 +235,7 @@ clase y de la clase al requerimiento) sin huecos.
 | RF4.2 | CU04 | InterfazUsuario, CalculadoraAsistencia, CondicionAsistencia, ServicioAsistencia | pantalla\_historial(), calcular\_porcentaje() ★, obtener\_porcentaje(), listar\_clases() |
 | RF4.3 | CU04 | InterfazUsuario, CalculadoraAsistencia, CondicionAsistencia, ServicioAsistencia | pantalla\_historial(), calcular\_porcentaje() ★, obtener\_porcentaje() |
 | RF4.4 | CU04 | InterfazUsuario, CalculadoraAsistencia, ResultadoAsistencia, ServicioAsistencia | \_mostrar\_resultado(), calcular\_porcentaje() ★, pantalla\_historial(), obtener\_porcentaje() |
-| RF4.6 | CU02, CU04, CU06 | InterfazUsuario, ServicioAsistencia, RepositorioAsistencias, BaseDatos, CalculadoraAsistencia, ResultadoAsistencia | registrar\_asistencia() ★ (anota la clase), guardar(registro, anotar\_clase), crear\_esquema() (tabla `clases`), listar\_clases() (servicio y repositorio), obtener\_porcentaje(), calcular\_porcentaje() ★, pantalla\_historial(), \_mostrar\_clases(), pantalla\_justificacion() (aviso) |
+| RF4.6 | CU02, CU04, CU06 | InterfazUsuario, ServicioAsistencia, RepositorioAsistencias, BaseDatos, CalculadoraAsistencia, ResultadoAsistencia | registrar\_asistencia() ★ (anota la clase), guardar(registro, anotar\_clase), crear\_esquema() (tabla `clases`; al abrir, anota las clases que falten), listar\_clases() (servicio y repositorio), obtener\_porcentaje(), calcular\_porcentaje() ★, pantalla\_historial(), \_mostrar\_clases() (aviso de los registros que no cuentan), pantalla\_justificacion() (aviso) |
 | RF4.5 | CU04 | InterfazUsuario, CalculadoraAsistencia, CondicionAsistencia, ResultadoAsistencia, ServicioAsistencia | \_mostrar\_resultado(), calcular\_porcentaje() ★, pantalla\_historial(), obtener\_porcentaje() |
 | RNF1.1 | CU01 | BaseDatos, RepositorioEstudiantes, ServicioEstudiantes | crear\_esquema() (PRIMARY KEY NOT NULL + CHECK), existe(), guardar(), registrar\_estudiante() |
 | RNF1.2 | CU02, CU06 | BaseDatos, RepositorioAsistencias | crear\_esquema() (UNIQUE), existe(), buscar\_por\_fecha(), guardar() |
@@ -327,9 +328,19 @@ documentación digan lo mismo:
   ausencias las clases anteriores a su alta. El sistema no maneja inscripciones (fuera del alcance,
   sección 1); el docente puede justificar esas clases (RF2.7) o consultar el porcentaje con el filtro de
   fechas desde el día de la inscripción (RF3.2).
-- **Una base creada antes de RF4.6 no tiene la lista de clases.** La tabla `clases` se crea sola al
-  abrir la base, pero vacía: sus asistencias viejas no figuran como clases. Hay que borrar
-  `data/asistencia.db` y volver a cargar los datos (`python seed_demo.py`).
+- **Una base creada antes de RF4.6 se repara sola.** En esa base, las asistencias no estaban
+  anotadas en la lista de clases, y el porcentaje las dejaba afuera: un estudiante con 4 ausencias
+  y un Presente de hoy daba 100 %. Ahora, al abrir la base, `crear_esquema()` anota como clase
+  cada fecha que tenga una asistencia **sin motivo**: CU02 nunca pone motivo y una justificación
+  de CU06 siempre lo lleva, así que esas son las asistencias tomadas en clase. Corre en cada
+  arranque y no repite ninguna fecha. Lo que no puede reconstruir: una fecha cuyo único registro
+  sea una ausencia que después se justificó con motivo, porque ya no se distingue de una
+  justificación. Para la demostración conviene igual volver a cargar los datos
+  (`python seed_demo.py`), así los números son los del README.
+- **El historial y el porcentaje pueden contar distinto.** Un registro de una fecha que no está
+  en la lista (una justificación de un día en que nadie registró asistencia) aparece en el
+  historial pero no entra al porcentaje. Para que no parezca un error, al calcular el porcentaje
+  la pantalla avisa cuántos registros quedan afuera y de qué fechas.
 
 ### Límites conocidos de RF2.7
 

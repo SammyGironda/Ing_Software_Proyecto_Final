@@ -1,5 +1,5 @@
-"""Pruebas de caja negra (CN01 a CN87; CN51 a CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87
-están en test_interfaz.py).
+"""Pruebas de caja negra (CN01 a CN89; CN51 a CN56, CN62, CN63, CN65, CN77, CN78, CN86, CN87
+y CN89 están en test_interfaz.py).
 
 Salen de los criterios de aceptación de las secciones 3 y 4 de docs/requerimientos.md,
 sin mirar el código: partición de equivalencia (PE) y valores límite (VL).
@@ -940,3 +940,42 @@ def test_CN85_RF4_6_RF3_2_lista_de_clases_filtrada_por_rango(servicio_asistencia
     assert servicio_asistencia.listar_clases(LUNES, LUNES) == [LUNES]
     with pytest.raises(RangoFechasInvalido):
         servicio_asistencia.listar_clases(MIERCOLES, LUNES)
+
+
+def test_CN88_RF4_1_RF4_6_base_anterior_no_da_100_con_ausencias(tmp_path):
+    """Una base de antes de RF4.6: sus asistencias no estaban anotadas en la lista de clases.
+
+    Antes, Ana con 4 ausencias y 1 Presente daba 100 % (solo contaba la clase de hoy). Al
+    abrir la base, sus fechas se anotan como clases: 1 de 5 = 20 %, con 4 ausencias. La fecha
+    de una justificación (lleva motivo) no se anota: justificar no crea una clase.
+    """
+    ruta = str(tmp_path / "asistencia.db")
+    vieja = BaseDatos(ruta)
+    ServicioEstudiantes(RepositorioEstudiantes(vieja)).registrar_estudiante(
+        "1234567", "Ana", "Quispe"
+    )
+    repo_viejo = RepositorioAsistencias(vieja)
+    fechas = _fechas_de_clase(5, date(2026, 11, 2))
+    for fecha in fechas[:4]:  # guardadas como en la versión anterior: sin anotar la clase
+        repo_viejo.guardar(RegistroAsistencia("1234567", fecha, time(8, 0), A))
+    repo_viejo.guardar(RegistroAsistencia("1234567", fechas[4], time(8, 0), J, motivo=MOTIVO))
+    assert repo_viejo.listar_clases() == []
+    vieja.conectar().close()
+
+    bd = BaseDatos(ruta)  # al abrirla, se anotan las clases que faltan
+    servicio = ServicioAsistencia(
+        RepositorioEstudiantes(bd),
+        RepositorioAsistencias(bd),
+        HorarioClase(["lunes", "miercoles"], time(8, 0), time(10, 0), 10),
+        CalculadoraAsistencia(70.0, 0.5, 1.0, 3),
+    )
+    _registrar(servicio, "1234567", LUNES)
+
+    assert servicio.listar_clases() == fechas[:4] + [LUNES]
+    resultado = servicio.obtener_porcentaje("1234567")
+    assert resultado.porcentaje == 20.0
+    assert (resultado.presentes, resultado.ausencias, resultado.total) == (1, 4, 5)
+    assert (resultado.justificados, resultado.sin_registro) == (0, 0)
+    assert resultado.condicion is CondicionAsistencia.NO_ALCANZA_MINIMO
+    assert resultado.motivo == "Supera el máximo de faltas"
+    bd.conectar().close()

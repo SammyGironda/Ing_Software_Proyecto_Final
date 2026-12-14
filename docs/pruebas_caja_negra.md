@@ -5,13 +5,13 @@ aceptación de las secciones 3 (RF) y 4 (RNF) de `docs/requerimientos.md`. Está
 `tests/test_caja_negra.py`, una función por fila, con el ID en el nombre
 (por ejemplo `test_CN21_RF2_2_presente_a_las_0811_es_tardanza`).
 
-Son **87 casos (CN01–CN87)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
+Son **89 casos (CN01–CN89)**. Los que verifican lo que **ve el usuario** se ejecutan sobre la pantalla
 real (`app.py`) con `streamlit.testing.v1.AppTest`, sin navegador, y están en `tests/test_interfaz.py`:
-CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son
+CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86, CN87 y CN89. Los demás están en `tests/test_caja_negra.py`. CN53–CN56 son
 las de RF2.6 y usan además un reloj simulado, así que no dependen de la hora a la que se corran las
 pruebas. CN66–CN79 son las de RF2.7 (justificar una falta): no necesitan reloj simulado porque la fecha
-de hoy entra al servicio como parámetro. CN80–CN87 son las de RF4.6 (la lista de clases pasadas y el
-porcentaje calculado sobre ellas).
+de hoy entra al servicio como parámetro. CN80–CN89 son las de RF4.6 (la lista de clases pasadas, el
+porcentaje calculado sobre ellas y la reparación de una base anterior a RF4.6).
 
 ## Técnicas
 
@@ -138,11 +138,13 @@ prueban en CN81 y CN82.
 | CN85 | RF4.6, RF3.2 | PE, VL | Clases el 7, 9, 14 y 16/12; rangos del 9 al 14, del 14 al 14 y del 16 al 14 | [09/12, 14/12]; [14/12]; `RangoFechasInvalido` |
 | CN86 | RF4.4, RF4.6 | PE | Interfaz, pestaña Historial: clases el 07, 09 y 14/12; Ana tiene P el 07 y el 14, el 09 solo se registró a Luis | 66,67 %, "Clases pasadas" 3, "Ausencias" 1, la leyenda "1 clase(s) pasada(s) sin registro" y la lista de clases con "Sin registro (cuenta como ausencia)" el 09/12 |
 | CN87 | RF2.7, RF4.6 | PE | Interfaz, pestaña Justificar: el miércoles 09/12 (nadie registró asistencia) y después la ausencia del lunes 07/12 (clase de la lista) | El 09/12 se guarda con un aviso: "todavía no figura en la lista de clases". El 07/12 se justifica sin aviso |
+| CN88 | RF4.1, RF4.6 | PE | Base de antes de RF4.6: Ana con 4 Ausentes (02, 04, 09 y 11/11) que no están en la lista de clases y una justificación con motivo el 16/11. Se reabre la base y se registra a Ana Presente el lunes 14/12 | Al abrirse, la base anota sus clases: las 4 fechas de las ausencias y el 14/12, pero no el 16/11 (justificar no crea clase). 1 de 5 = 20 %, 4 ausencias, "Supera el máximo de faltas" (antes de la reparación daba 100 %) |
+| CN89 | RF4.6 | PE | Interfaz, pestaña Historial: Ana tiene una justificación con motivo el 09/12 (nadie registró asistencia ese día) y un Presente el 14/12 (clase de la lista) | El historial muestra los 2 registros. Calcular porcentaje: "Clases pasadas" 1, 100,00 % y el aviso "1 registro(s) del historial no entra(n) al porcentaje" con la fecha 09/12/2026 |
 
 (*) RF3.3: el texto "Sin registros en el período" lo muestra la interfaz (`pantalla_historial()`).
 CN35 verifica que el servicio devuelve una lista vacía sin error; CN51 verifica el texto en la pantalla.
 
-Las pruebas de pantalla (CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87) usan `streamlit.testing.v1.AppTest`, que ejecuta
+Las pruebas de pantalla (CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86, CN87 y CN89) usan `streamlit.testing.v1.AppTest`, que ejecuta
 `app.py` sin navegador, sobre una base temporal: la prueba reemplaza `config.RUTA_BD` solo mientras dura,
 así nunca se toca `data/asistencia.db`. Las de RF2.6 reemplazan además `datetime.now()` por un reloj
 simulado, sin tocar `app.py`.
@@ -177,12 +179,12 @@ filas de los IDs que lleva su nombre, y en ninguna otra.
 | RF3.1 | CN31, CN62, CN77, CN79 |
 | RF3.2 | CN32–CN34, CN85 |
 | RF3.3 | **CN51** (pantalla), CN35 (servicio) |
-| RF4.1 | CN36–CN38, CN76, CN81 |
+| RF4.1 | CN36–CN38, CN76, CN81, CN88 |
 | RF4.2 | CN39, CN82 |
 | RF4.3 | CN40, CN41, CN76 |
 | RF4.4 | CN42, CN63, CN81, CN86 |
 | RF4.5 | CN43–CN45, CN63, CN76, CN82 |
-| RF4.6 | CN80, CN83–CN87 (y `test_persistencia.py`) |
+| RF4.6 | CN80, CN83–CN89 (y `test_persistencia.py`) |
 | RNF1.1 | CN15, CN57, CN60 (y `test_persistencia.py`) |
 | RNF1.2 | CN22, CN58 (y `test_persistencia.py`) |
 | RNF1.3 | CN24, CN59 (y `test_persistencia.py`) |

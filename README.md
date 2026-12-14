@@ -20,7 +20,7 @@ notificaciones. La especificación completa está en [`docs/requerimientos.md`](
 
 | Verificación | Resultado | Evidencia |
 | --- | --- | --- |
-| Pruebas | 158 ejecuciones en verde (134 funciones): 100 de caja negra (87 casos, CN01–CN87), 14 de caja blanca, 42 de persistencia y 2 de configuración | [`docs/evidencias/pytest.txt`](docs/evidencias/pytest.txt) |
+| Pruebas | 161 ejecuciones en verde (137 funciones): 102 de caja negra (89 casos, CN01–CN89), 14 de caja blanca, 43 de persistencia y 2 de configuración | [`docs/evidencias/pytest.txt`](docs/evidencias/pytest.txt) |
 | Trazabilidad | Los 29 requerimientos (20 RF y 9 RNF) llegan a un caso de uso, una clase, un método y al menos una prueba. El cruce documentos ↔ nombres de las pruebas se verifica solo: **0 discrepancias** | [`docs/matriz_trazabilidad.md`](docs/matriz_trazabilidad.md), [`docs/evidencias/trazabilidad.txt`](docs/evidencias/trazabilidad.txt) |
 | McCabe | `registrar_asistencia()`: V(G) = 6. `calcular_porcentaje()`: V(G) = 8. Radon da lo mismo que el cálculo a mano; el paquete `sca/` tiene 66 bloques con promedio A (2,44) y `justificar_falta()` da 6 sin ser módulo ★ | [`docs/mccabe.md`](docs/mccabe.md), [`docs/evidencias/radon.txt`](docs/evidencias/radon.txt) |
 | Cobertura de ramas | 100 % en `sca/`. Los dos métodos ★ llegan al 100 % solo con las pruebas de caja blanca | [`docs/evidencias/cobertura.txt`](docs/evidencias/cobertura.txt), [`docs/evidencias/cobertura_caja_blanca.txt`](docs/evidencias/cobertura_caja_blanca.txt) |
@@ -75,9 +75,11 @@ python seed_demo.py           # vuelve a cargar los 4 estudiantes de ejemplo
 
 > **Base creada antes de RF2.7 o de RF4.6.** La tabla de asistencias tiene ahora la columna `motivo`, y la
 > base tiene una tabla nueva, `clases` (la lista de clases pasadas). Una base anterior a RF2.7 no tiene la
-> columna y el historial fallaría al abrirse; en una anterior a RF4.6 la tabla `clases` se crea vacía y
-> todos los porcentajes darían "Sin registros". En los dos casos hay que borrarla y volver a sembrarla con
-> los tres comandos de arriba (el archivo no está en el repositorio: se crea solo).
+> columna y el historial fallaría al abrirse: hay que borrarla y volver a sembrarla con los tres comandos
+> de arriba (el archivo no está en el repositorio: se crea solo). Una base anterior a RF4.6, en cambio, se
+> repara sola: al abrirla, el sistema anota en `clases` las fechas de las asistencias tomadas en clase.
+> Después de actualizar el código hay que **reiniciar Streamlit**, que mantiene la base abierta. Para la
+> demostración conviene igual volver a sembrarla, así los números son los de la tabla de abajo.
 
 La aplicación tiene cuatro pestañas:
 
@@ -123,6 +125,8 @@ calcula sobre esa lista:
 - Si en el período todavía no hubo ninguna clase, el resultado es 0 % "Sin registros".
 - Justificar una falta **no** crea una clase: si nadie registró asistencia ese día, la justificación queda
   guardada, pero entra al porcentaje cuando se registre la asistencia de esa fecha (la pantalla lo avisa).
+- Si el historial tiene registros de fechas que no están en la lista (como esa justificación),
+  **Calcular porcentaje** avisa cuántos no entran al porcentaje y de qué fechas.
 
 Así se evita que un estudiante con un solo registro Presente aparezca con 100 % aunque hayan pasado 15
 clases. En el historial, **Calcular porcentaje** muestra las clases pasadas del período y la lista de esas
@@ -201,7 +205,7 @@ Las salidas de estos cuatro comandos están guardadas en [`docs/evidencias/`](do
 Cada prueba lleva en su nombre su ID y **todos** los requerimientos que verifica. Por ejemplo,
 `test_CN21_RF2_2_presente_a_las_0811_es_tardanza` es la prueba de caja negra CN21 y verifica RF2.2, y
 `test_CN70_RF2_7_RF2_5_RNF1_6_dia_sin_clase_no_se_puede_justificar` es CN70 y verifica tres requerimientos.
-Esa regla es la que permite comprobar la matriz de trazabilidad contra los nombres de las 134 funciones de
+Esa regla es la que permite comprobar la matriz de trazabilidad contra los nombres de las 137 funciones de
 prueba, y `tools/verificar_trazabilidad.py` lo hace solo, en los dos sentidos: lo que dicen los documentos
 tiene que estar en los nombres y al revés.
 
@@ -252,11 +256,11 @@ sca/
   persistencia.py      BaseDatos, RepositorioEstudiantes, RepositorioAsistencias
 tests/
   conftest.py                   base en memoria y dependencias inyectadas
-  test_caja_negra.py            CN01–CN50, CN57–CN61, CN64, CN66–CN76, CN79–CN85 (servicios y base)
-  test_interfaz.py              CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86 y CN87, sobre la pantalla real (sin navegador)
+  test_caja_negra.py            CN01–CN50, CN57–CN61, CN64, CN66–CN76, CN79–CN85, CN88 (servicios y base)
+  test_interfaz.py              CN51–CN56, CN62, CN63, CN65, CN77, CN78, CN86, CN87 y CN89, sobre la pantalla real (sin navegador)
   test_caja_blanca_registro.py  CB_R1–CB_R6 (un test por camino de registrar_asistencia)
   test_caja_blanca_calculo.py   CB_C1–CB_C8 (un test por camino de calcular_porcentaje)
-  test_persistencia.py          restricciones de integridad de la base (RNF1, RNF2.3)
+  test_persistencia.py          restricciones de integridad de la base y lista de clases (RNF1, RNF2.3, RF4.6)
   test_config.py                config.py coincide con la especificación
 docs/                  especificación, diagramas, pruebas, McCabe, matriz y evidencias
 ```

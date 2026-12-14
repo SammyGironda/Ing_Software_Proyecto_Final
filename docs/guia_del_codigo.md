@@ -150,6 +150,9 @@ sequenceDiagram
 - **Registrar asistencia también crea la clase.** Una clase pasada es una fecha en la que se registró
   a alguien; con eso, el porcentaje se calcula sobre las clases pasadas y una clase sin registro del
   estudiante cuenta como ausencia (RF4.6). Justificar una falta no crea una clase.
+- **Una base anterior se repara sola.** Al abrir la base, `crear_esquema()` anota como clase
+  cada fecha que tenga una asistencia sin motivo (las tomadas en clase). Así una base creada
+  antes de RF4.6, cuyas fechas no estaban en la lista, no da 100 % a quien tiene ausencias.
 
 #### Pregunta posible
 

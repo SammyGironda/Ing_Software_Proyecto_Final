@@ -4,15 +4,15 @@ rootdir: D:\DOCUMENTOS\Desktop\UMSA\8th-Semester\Ing-Web\ProyectoFinal\control_a
 configfile: pytest.ini
 testpaths: tests
 plugins: anyio-4.16.0, cov-7.1.0
-collected 158 items
+collected 161 items
 
-tests\test_caja_blanca_calculo.py ........                               [  5%]
+tests\test_caja_blanca_calculo.py ........                               [  4%]
 tests\test_caja_blanca_registro.py ......                                [  8%]
-tests\test_caja_negra.py ............................................... [ 38%]
-........................................                                 [ 63%]
-tests\test_config.py ..                                                  [ 65%]
-tests\test_interfaz.py .............                                     [ 73%]
-tests\test_persistencia.py ..........................................    [100%]
+tests\test_caja_negra.py ............................................... [ 37%]
+.........................................                                [ 63%]
+tests\test_config.py ..                                                  [ 64%]
+tests\test_interfaz.py ..............                                    [ 73%]
+tests\test_persistencia.py ...........................................   [100%]
 
 =============================== tests coverage ================================
 _______________ coverage: platform win32, python 3.12.9-final-0 _______________
@@ -24,9 +24,9 @@ sca\calculadora.py       40      0     14      0   100%
 sca\excepciones.py       22      0      0      0   100%
 sca\horario.py           31      0      4      0   100%
 sca\modelo.py            43      0      2      0   100%
-sca\persistencia.py     138      0     26      0   100%
+sca\persistencia.py     139      0     26      0   100%
 sca\servicios.py         87      0     30      0   100%
 sca\validador.py         22      0     12      0   100%
 -----------------------------------------------------------------
-TOTAL                   383      0     88      0   100%
-============================ 158 passed in 10.18s =============================
+TOTAL                   384      0     88      0   100%
+============================ 161 passed in 11.15s =============================

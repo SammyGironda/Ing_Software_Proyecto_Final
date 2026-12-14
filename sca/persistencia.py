@@ -109,6 +109,13 @@ class BaseDatos:
         la que se registró la asistencia de al menos un estudiante. La fecha es la clave
         primaria, así una clase no se anota dos veces aunque se registren muchos estudiantes.
 
+        Al abrir la base, además, se anotan las clases que falten: toda asistencia tomada en
+        clase tiene el motivo vacío (CU02 nunca pone motivo; una justificación de CU06 siempre
+        lo lleva), así que su fecha es una clase. Esto repara una base creada antes de RF4.6
+        (o editada por fuera), cuyas asistencias no estaban en la lista y quedaban fuera del
+        porcentaje. Se saltan las fechas dañadas para que la base abra igual, y no se repite
+        ninguna fecha (ON CONFLICT DO NOTHING): se puede correr en cada arranque.
+
         Cubre: RF1.2, RF2.7, RF4.6, RNF1.1, RNF1.2, RNF1.3, RNF1.4, RNF2.3
         """
         # La lista del CHECK sale del enum: una sola fuente para los estados válidos.
@@ -156,6 +163,16 @@ class BaseDatos:
                     fecha TEXT PRIMARY KEY NOT NULL
                           CHECK (date(fecha) IS fecha)
                 )
+                """
+            )
+            # Anota las clases que falten (base anterior a RF4.6): toda asistencia tomada en
+            # clase, o sea sin motivo, hace de su fecha una clase. Las justificaciones no.
+            conexion.execute(
+                """
+                INSERT INTO clases (fecha)
+                SELECT DISTINCT fecha FROM asistencias
+                WHERE motivo IS NULL AND date(fecha) IS fecha
+                ON CONFLICT (fecha) DO NOTHING
                 """
             )
 

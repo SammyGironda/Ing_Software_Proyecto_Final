@@ -490,7 +490,7 @@ porque aparece en la salida de radon, pero el análisis de caminos de este docum
 métodos marcados con ★ en el diagrama de clases. Por eso en `docs/evidencias/cobertura_caja_blanca.txt`
 el archivo `sca/servicios.py` aparece con 46 %: las pruebas CB solo recorren `registrar_asistencia()`
 (sus líneas 136–175 no están en "Missing"); `justificar_falta()` se verifica con las pruebas de caja
-negra CN66–CN79, y `obtener_porcentaje()` y `listar_clases()` (RF4.6) con CN80–CN85.
+negra CN66–CN79, y `obtener_porcentaje()` y `listar_clases()` (RF4.6) con CN80–CN85 y CN88.
 
 Las pruebas inyectan `HorarioClase` y `CalculadoraAsistencia` con los valores de la especificación
 (ver `tests/conftest.py`), así que los caminos y sus datos no cambian aunque se modifique `config.py`.

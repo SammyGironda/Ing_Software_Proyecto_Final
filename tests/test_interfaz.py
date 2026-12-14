@@ -407,3 +407,39 @@ def test_CN87_RF2_7_RF4_6_aviso_al_justificar_una_fecha_sin_clase_anotada(ruta_b
     assert any("Falta justificada" in exito.value for exito in app.success)
     assert len(app.warning) == 0
     assert len(_asistencias_guardadas(ruta_bd)) == 2
+
+
+def test_CN89_RF4_6_el_historial_avisa_los_registros_que_no_cuentan(ruta_bd):
+    """El historial tiene 2 registros, pero solo 1 es de una clase de la lista.
+
+    La justificación del miércoles 09/12 (nadie registró asistencia ese día) aparece en el
+    historial, y al calcular el porcentaje se avisa que no entra: así no parece un error que
+    el historial y el porcentaje cuenten distinto.
+    """
+    _con_estudiante(ruta_bd)
+    bd = BaseDatos(str(ruta_bd))
+    RepositorioAsistencias(bd).guardar(  # una justificación: no anota la clase
+        RegistroAsistencia(
+            codigo_estudiante="1234567",
+            fecha=MIERCOLES_ANTERIOR,
+            hora_llegada=time(8, 0),
+            estado=EstadoAsistencia.JUSTIFICADO,
+            motivo=MOTIVO,
+        )
+    )
+    bd.conectar().close()
+    _con_registro(ruta_bd, LUNES)
+
+    app = _abrir_app()
+    app.selectbox(key="hist_estudiante").set_value("1234567").run()
+    # El historial (la última tabla antes de calcular) muestra los dos registros
+    assert list(app.dataframe[-1].value["Estado"]) == ["Presente", "Justificado"]
+    app.button(key="btn_calcular").click().run()
+
+    assert not app.exception
+    metricas = {metrica.label: metrica.value for metrica in app.metric}
+    assert metricas["Clases pasadas"] == "1"
+    assert metricas["Porcentaje de asistencia"] == "100,00 %"
+    leyendas = " ".join(leyenda.value for leyenda in app.caption)
+    assert "1 registro(s) del historial no entra(n) al porcentaje" in leyendas
+    assert "09/12/2026" in leyendas

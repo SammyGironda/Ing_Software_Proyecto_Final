@@ -10,6 +10,7 @@ IntegrityError crudo de SQLite.
 """
 
 import sqlite3
+from dataclasses import replace
 from datetime import date, time
 
 import pytest
@@ -22,7 +23,7 @@ from sca.excepciones import (
     EstudianteNoEncontrado,
 )
 from sca.modelo import Estudiante, EstadoAsistencia, RegistroAsistencia
-from sca.persistencia import BaseDatos, RepositorioEstudiantes
+from sca.persistencia import BaseDatos, RepositorioAsistencias, RepositorioEstudiantes
 
 LUNES_07 = date(2026, 12, 7)
 LUNES = date(2026, 12, 14)
@@ -290,7 +291,11 @@ def test_RF4_6_guardar_anota_la_clase_una_sola_vez(
 
 def test_RF4_6_guardar_sin_anotar_no_crea_clase(repo_asistencias, estudiante, bd):
     """Sin anotar_clase (como en una justificación) el registro se guarda pero no es una clase."""
-    repo_asistencias.guardar(_registro(estudiante.codigo, estado=EstadoAsistencia.JUSTIFICADO))
+    justificacion = replace(
+        _registro(estudiante.codigo, estado=EstadoAsistencia.JUSTIFICADO),
+        motivo="Certificado médico",
+    )
+    repo_asistencias.guardar(justificacion)
     assert _contar(bd, "asistencias") == 1
     assert repo_asistencias.listar_clases() == []
 
@@ -348,6 +353,39 @@ def test_RF4_6_RNF1_4_listar_clases_con_fila_danada_da_datos_invalidos(repo_asis
 
     with pytest.raises(DatosInvalidos, match="registro dañado"):
         repo_asistencias.listar_clases()
+
+
+def test_RF4_6_RNF2_3_al_abrir_una_base_anterior_se_anotan_sus_clases(tmp_path):
+    """Una base de antes de RF4.6 no tiene lista de clases: al abrirla, se arma sola.
+
+    Entran las fechas de las asistencias tomadas en clase (sin motivo). No entran la de una
+    justificación (con motivo) ni una fecha dañada, y la base abre igual. Abrirla de nuevo
+    no repite ninguna clase.
+    """
+    ruta = str(tmp_path / "asistencia.db")
+    vieja = BaseDatos(ruta)
+    RepositorioEstudiantes(vieja).guardar(Estudiante("1234567", "Ana", "Quispe"))
+    conexion = vieja.conectar()
+    conexion.execute("PRAGMA ignore_check_constraints = ON")  # para dejar una fecha dañada
+    with conexion:
+        conexion.execute("DROP TABLE clases")  # como quedó una base anterior a RF4.6
+        conexion.executemany(
+            "INSERT INTO asistencias (codigo_estudiante, fecha, hora_llegada, estado, motivo)"
+            " VALUES ('1234567', ?, '08:05:00', ?, ?)",
+            [
+                ("2026-12-16", "PRESENTE", None),
+                ("2026-12-07", "AUSENTE", None),
+                ("2026-12-09", "JUSTIFICADO", "Certificado médico"),
+                ("hoy", "PRESENTE", None),
+            ],
+        )
+    conexion.close()
+
+    for _ in range(2):
+        bd = BaseDatos(ruta)
+        assert RepositorioAsistencias(bd).listar_clases() == [LUNES_07, MIERCOLES]
+        assert _contar(bd, "clases") == 2
+        bd.conectar().close()
 
 
 # ---------------------------------------------------------------- RNF2.3

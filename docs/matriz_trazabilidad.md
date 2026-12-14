@@ -28,11 +28,11 @@ La columna CN es la misma tabla "Cobertura de los criterios de aceptación" de `
 | Requerimientos | 29 (20 funcionales + 9 no funcionales) |
 | Casos de uso | 6 (CU01–CU06) |
 | Clases del diagrama | 15 clases más 8 subclases de error (23 en el diagrama) |
-| Pruebas de caja negra | 87 (CN01–CN87), en 100 ejecuciones (algunas parametrizadas) |
+| Pruebas de caja negra | 89 (CN01–CN89), en 102 ejecuciones (algunas parametrizadas) |
 | Pruebas de caja blanca | 14 (CB_R1–CB_R6 y CB_C1–CB_C8: un test por camino independiente) |
-| Pruebas de persistencia | 31 funciones (42 ejecuciones: varias parametrizadas) |
+| Pruebas de persistencia | 32 funciones (43 ejecuciones: varias parametrizadas) |
 | Pruebas de configuración | 2 (`tests/test_config.py`) |
-| **Total** | **134 funciones, 158 ejecuciones, todas en verde** (`docs/evidencias/pytest.txt`) |
+| **Total** | **137 funciones, 161 ejecuciones, todas en verde** (`docs/evidencias/pytest.txt`) |
 | Requerimientos con al menos una prueba | **29 de 29** |
 | Verificación automática de esta matriz | `python tools/verificar_trazabilidad.py` → **0 discrepancias** (`docs/evidencias/trazabilidad.txt`) |
 
@@ -58,12 +58,12 @@ del requerimiento a la clase (esta sección) y de la clase al requerimiento (sec
 | RF3.1 | CU03 | InterfazUsuario, ServicioAsistencia, RepositorioAsistencias | pantalla\_historial(), consultar\_historial(), listar\_por\_estudiante() | CN31, CN62, CN77, CN79 | — | `test_RF3_1_historial_mas_reciente_primero` |
 | RF3.2 | CU03 | InterfazUsuario, ServicioAsistencia, RepositorioAsistencias | pantalla\_historial(), consultar\_historial(), listar\_por\_estudiante(), listar\_clases() (mismo rango) | CN32–CN34, CN85 | — | `test_RF3_2_filtro_por_rango` |
 | RF3.3 | CU03 | InterfazUsuario | pantalla\_historial() | **CN51** (pantalla), CN35 (servicio) | — | — |
-| RF4.1 | CU04 | InterfazUsuario, CalculadoraAsistencia, ServicioAsistencia, RepositorioAsistencias | pantalla\_historial(), calcular\_porcentaje() ★, obtener\_porcentaje(), listar\_clases() | CN36–CN38, CN76, CN81 | CB_C3, CB_C5 | — |
+| RF4.1 | CU04 | InterfazUsuario, CalculadoraAsistencia, ServicioAsistencia, RepositorioAsistencias | pantalla\_historial(), calcular\_porcentaje() ★, obtener\_porcentaje(), listar\_clases() | CN36–CN38, CN76, CN81, CN88 | CB_C3, CB_C5 | — |
 | RF4.2 | CU04 | InterfazUsuario, CalculadoraAsistencia, CondicionAsistencia, ServicioAsistencia | pantalla\_historial(), calcular\_porcentaje() ★, obtener\_porcentaje(), listar\_clases() | CN39, CN82 | CB_C1 | — |
 | RF4.3 | CU04 | InterfazUsuario, CalculadoraAsistencia, CondicionAsistencia, ServicioAsistencia | pantalla\_historial(), calcular\_porcentaje() ★, obtener\_porcentaje() | CN40, CN41, CN76 | CB_C2, CB_C4, CB_C7 | — |
 | RF4.4 | CU04 | InterfazUsuario, CalculadoraAsistencia, ResultadoAsistencia, ServicioAsistencia | \_mostrar\_resultado(), calcular\_porcentaje() ★, pantalla\_historial(), obtener\_porcentaje() | CN42, CN63, CN81, CN86 | CB_C6 | — |
 | RF4.5 | CU04 | InterfazUsuario, CalculadoraAsistencia, CondicionAsistencia, ResultadoAsistencia, ServicioAsistencia | \_mostrar\_resultado(), calcular\_porcentaje() ★, pantalla\_historial(), obtener\_porcentaje() | CN43–CN45, CN63, CN76, CN82 | CB_C8 | — |
-| RF4.6 | CU02, CU04, CU06 | InterfazUsuario, ServicioAsistencia, RepositorioAsistencias, BaseDatos, CalculadoraAsistencia, ResultadoAsistencia | registrar\_asistencia() ★ (anota la clase), guardar(registro, anotar\_clase), crear\_esquema() (tabla `clases`), listar\_clases() (servicio y repositorio), obtener\_porcentaje(), calcular\_porcentaje() ★, pantalla\_historial(), \_mostrar\_clases(), pantalla\_justificacion() (aviso) | CN80, CN83–CN87 | — | `test_RF4_6_guardar_anota_la_clase_una_sola_vez`<br>`test_RF4_6_guardar_sin_anotar_no_crea_clase`<br>`test_RF4_6_RNF1_5_guardar_rechazado_no_anota_la_clase`<br>`test_RF4_6_clase_repetida_falla_por_clave_primaria`<br>`test_RF4_6_RNF1_4_clase_con_fecha_mal_formada_falla` (×4)<br>`test_RF4_6_listar_clases_en_orden_y_con_rango`<br>`test_RF4_6_RNF1_4_listar_clases_con_fila_danada_da_datos_invalidos` |
+| RF4.6 | CU02, CU04, CU06 | InterfazUsuario, ServicioAsistencia, RepositorioAsistencias, BaseDatos, CalculadoraAsistencia, ResultadoAsistencia | registrar\_asistencia() ★ (anota la clase), guardar(registro, anotar\_clase), crear\_esquema() (tabla `clases`; al abrir, anota las clases que falten), listar\_clases() (servicio y repositorio), obtener\_porcentaje(), calcular\_porcentaje() ★, pantalla\_historial(), \_mostrar\_clases() (aviso de los registros que no cuentan), pantalla\_justificacion() (aviso) | CN80, CN83–CN89 | — | `test_RF4_6_guardar_anota_la_clase_una_sola_vez`<br>`test_RF4_6_guardar_sin_anotar_no_crea_clase`<br>`test_RF4_6_RNF1_5_guardar_rechazado_no_anota_la_clase`<br>`test_RF4_6_clase_repetida_falla_por_clave_primaria`<br>`test_RF4_6_RNF1_4_clase_con_fecha_mal_formada_falla` (×4)<br>`test_RF4_6_listar_clases_en_orden_y_con_rango`<br>`test_RF4_6_RNF1_4_listar_clases_con_fila_danada_da_datos_invalidos`<br>`test_RF4_6_RNF2_3_al_abrir_una_base_anterior_se_anotan_sus_clases` |
 | RNF1.1 | CU01 | BaseDatos, RepositorioEstudiantes, ServicioEstudiantes | crear\_esquema() (PRIMARY KEY NOT NULL + CHECK), existe(), guardar(), registrar\_estudiante() | CN15, CN57, CN60 | — | `test_RNF1_1_codigo_repetido_falla`<br>`test_RNF1_1_codigo_invalido_al_guardar_da_datos_invalidos`<br>`test_RNF1_1_existe_detecta_codigo` |
 | RNF1.2 | CU02, CU06 | BaseDatos, RepositorioAsistencias | crear\_esquema() (UNIQUE), existe(), buscar\_por\_fecha(), guardar() | CN22, CN58 | — | `test_RNF1_2_dos_registros_misma_fecha_falla`<br>`test_RNF1_2_otra_fecha_se_permite` |
 | RNF1.3 | CU02 | BaseDatos, RepositorioAsistencias | crear\_esquema() (FOREIGN KEY), guardar(), conectar() (PRAGMA foreign\_keys) | CN24, CN59 | — | `test_RNF1_3_asistencia_de_estudiante_inexistente_falla`<br>`test_RNF1_3_claves_foraneas_activas` |
@@ -72,7 +72,7 @@ del requerimiento a la clase (esta sección) y de la clase al requerimiento (sec
 | RNF1.6 | CU02, CU05 | InterfazUsuario, HorarioClase, ServicioAsistencia | pantalla\_asistencia(), es\_dia\_de\_clase(), esta\_dentro(), registrar\_asistencia() ★ | CN25–CN29, CN70 | CB_R2 | — |
 | RNF2.1 | CU01, CU03, CU04, CU06 | InterfazUsuario, ServicioEstudiantes, ServicioAsistencia | pantalla\_estudiantes(), pantalla\_historial(), pantalla\_justificacion(), registrar\_estudiante(), consultar\_historial(), obtener\_porcentaje(), listar\_clases(), justificar\_falta() | CN48, CN75 | — | — |
 | RNF2.2 | Todos | BaseDatos | conectar() (SQLite local) | CN49 | — | — |
-| RNF2.3 | Todos | BaseDatos | crear\_esquema() | CN50 | — | `test_RNF2_3_crea_base_si_no_existe`<br>`test_RNF2_3_reabrir_conserva_datos` |
+| RNF2.3 | Todos | BaseDatos | crear\_esquema() (también repara la lista de clases de una base anterior) | CN50 | — | `test_RNF2_3_crea_base_si_no_existe`<br>`test_RNF2_3_reabrir_conserva_datos`<br>`test_RF4_6_RNF2_3_al_abrir_una_base_anterior_se_anotan_sus_clases` |
 
 ## 3. Requerimientos sin prueba
 
@@ -158,7 +158,7 @@ pasa los valores de la especificación (inyección de dependencias). Por eso
 ```
 python tools/verificar_trazabilidad.py   # cruza los nombres de las pruebas con esta matriz
 python -m pytest --collect-only -q       # lista los nombres de todas las pruebas, con sus IDs
-python -m pytest -v                      # 158 pasadas (docs/evidencias/pytest.txt)
+python -m pytest -v                      # 161 pasadas (docs/evidencias/pytest.txt)
 radon cc sca -s -a                       # registrar_asistencia = 6, calcular_porcentaje = 8
 python -m pytest --cov=sca --cov-branch --cov-report=term-missing   # cobertura de ramas
 ```
