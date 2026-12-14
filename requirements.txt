@@ -1,0 +1,5 @@
+# Dependencias del SCA (versiones fijadas para que la instalación sea reproducible)
+streamlit==1.68.0    # Interfaz de usuario (app.py)
+pytest==9.2.0        # Pruebas de caja negra y de caja blanca
+pytest-cov==7.1.0    # Cobertura de ramas (--cov-branch)
+radon==6.0.1         # Complejidad ciclomática de McCabe (radon cc)
