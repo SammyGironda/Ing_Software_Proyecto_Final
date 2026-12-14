@@ -162,7 +162,7 @@ Los 6 caminos son posibles.
 | Camino | Nodos | Decisiones | Datos de entrada | Resultado esperado | Test |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 → 2 → 11 | D1 V | Código "9999999" (no registrado), lunes 08:05, PRESENTE | `EstudianteNoEncontrado`, no se guarda nada | `test_CB_R1_RF2_4_estudiante_no_existe` |
-| 2 | 1 → 3 → 4 → 11 | D1 F, D2 V | "1234567", **martes** 09:00, PRESENTE | `FueraDeHorario`, no se guarda nada | `test_CB_R2_RF2_5_fuera_de_horario` |
+| 2 | 1 → 3 → 4 → 11 | D1 F, D2 V | "1234567", **martes** 09:00, PRESENTE | `FueraDeHorario`, no se guarda nada | `test_CB_R2_RF2_5_RNF1_6_fuera_de_horario` |
 | 3 | 1 → 3 → 5 → 6 → 11 | D1 F, D2 F, D3 V | "1234567", lunes 09:00, AUSENTE, con un registro previo ese lunes | `AsistenciaDuplicada`, sigue habiendo 1 registro | `test_CB_R3_RF2_3_asistencia_duplicada` |
 | 4 | 1 → 3 → 5 → 7 → 10 → 11 | D1 F, D2 F, D3 F, D4 F | "1234567", lunes 08:30, **AUSENTE** | Se guarda como AUSENTE | `test_CB_R4_RF2_1_estado_no_presente_se_guarda_igual` |
 | 5 | 1 → 3 → 5 → 7 → 8 → 10 → 11 | … D4 V, D5 F | "1234567", lunes **08:05**, PRESENTE | Se guarda como PRESENTE | `test_CB_R5_RF2_1_presente_a_tiempo` |

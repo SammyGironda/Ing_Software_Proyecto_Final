@@ -60,7 +60,7 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN24 | RF2.4, RNF1.3 | PE | Código "9999999" (no registrado) | `EstudianteNoEncontrado`; no se guarda nada |
 | CN25 | RF2.5, RNF1.6 | VL | Lunes 07:59 | `FueraDeHorario`; no se guarda nada |
 | CN26 | RF2.5, RNF1.6 | VL | Lunes 08:00 | Se acepta (PRESENTE) |
-| CN27 | RF2.5, RNF1.6 | VL | Lunes 10:00, PRESENTE | Se acepta, como TARDANZA |
+| CN27 | RF2.2, RF2.5, RNF1.6 | VL | Lunes 10:00, PRESENTE | Se acepta, como TARDANZA |
 | CN28 | RF2.5, RNF1.6 | VL | Lunes 10:01 | `FueraDeHorario`; no se guarda nada |
 | CN29 | RF2.5, RNF1.6 | PE | Martes 09:00 (día sin clase) | `FueraDeHorario`; no se guarda nada |
 | CN30 | RF2.5 | PE | Miércoles 09:00 | Se acepta (segundo día de clase) |
@@ -73,7 +73,7 @@ P = Presente, T = Tardanza, J = Justificado, A = Ausente.
 | CN37 | RF4.1 | PE | 2 P + 1 A | 66,67 % (66,666… redondeado a 2 decimales) |
 | CN38 | RF4.1 | PE | P el 7, A el 9, P el 14, T el 16/12; porcentaje con rango del 14 al 16 | Sin rango: 4 registros, 62,5 %. Con rango: 2 registros, 75 %, Regular |
 | CN39 | RF4.2 | PE | Sin registros | 0 %, "Sin registros", total 0, sin error |
-| CN40 | RF4.3 | VL | 6 P + 2 T + 2 A | 70,00 %, Regular |
+| CN40 | RF4.3 | VL | 6 P + 2 T + 2 A | 70,00 %, Regular, "Cumple la asistencia mínima" |
 | CN41 | RF4.3 | VL | 1999 P + 3001 T (5000 registros) | 69,99 %, No alcanza el mínimo, "Porcentaje bajo el mínimo" |
 | CN42 | RF4.4 | PE | 3 P + 2 T + 1 J + 4 A | Desglose: 3 presentes, 2 tardanzas, 1 justificado, 4 ausencias, total 10 |
 | CN43 | RF4.5 | VL | 9 P + 3 A (3 faltas) | 75 %, Regular |

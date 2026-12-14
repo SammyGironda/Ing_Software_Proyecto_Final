@@ -4,13 +4,14 @@ rootdir: D:\DOCUMENTOS\Desktop\UMSA\8th-Semester\Ing-Web\ProyectoFinal\control_a
 configfile: pytest.ini
 testpaths: tests
 plugins: anyio-4.16.0, cov-7.1.0
-collected 84 items
+collected 87 items
 
 tests\test_caja_blanca_calculo.py ........                               [  9%]
 tests\test_caja_blanca_registro.py ......                                [ 16%]
-tests\test_caja_negra.py ............................................... [ 72%]
-...                                                                      [ 76%]
-tests\test_config.py .                                                   [ 77%]
+tests\test_caja_negra.py ............................................... [ 70%]
+...                                                                      [ 73%]
+tests\test_config.py ..                                                  [ 75%]
+tests\test_interfaz.py ..                                                [ 78%]
 tests\test_persistencia.py ...................                           [100%]
 
 =============================== tests coverage ================================
@@ -21,11 +22,11 @@ Name                  Stmts   Miss Branch BrPart  Cover   Missing
 sca\__init__.py           0      0      0      0   100%
 sca\calculadora.py       39      0     14      0   100%
 sca\excepciones.py       18      0      0      0   100%
-sca\horario.py           30      2      4      1    91%   62-63
+sca\horario.py           30      0      4      0   100%
 sca\modelo.py            37      0      0      0   100%
 sca\persistencia.py      72      0     10      0   100%
 sca\servicios.py         53      0     14      0   100%
 sca\validador.py         22      0     12      0   100%
 -----------------------------------------------------------------
-TOTAL                   271      2     54      1    99%
-============================= 84 passed in 0.52s ==============================
+TOTAL                   271      0     54      0   100%
+============================= 87 passed in 4.78s ==============================

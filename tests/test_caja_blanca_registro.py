@@ -25,7 +25,7 @@ def test_CB_R1_RF2_4_estudiante_no_existe(servicio_asistencia):
     assert servicio_asistencia.consultar_historial("9999999") == []
 
 
-def test_CB_R2_RF2_5_fuera_de_horario(servicio_asistencia, estudiante):
+def test_CB_R2_RF2_5_RNF1_6_fuera_de_horario(servicio_asistencia, estudiante):
     """Camino 2: 1 → 3 → 4 → 11. D1 = F, D2 = V. Martes (sin clase) → FueraDeHorario."""
     with pytest.raises(FueraDeHorario):
         servicio_asistencia.registrar_asistencia(

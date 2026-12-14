@@ -58,7 +58,7 @@ Los 4 requerimientos del enunciado se dividen en 17 sub-requerimientos. Cada uno
 | **RF4** | **Calcular porcentaje de asistencia** |  |
 | RF4.1 | Calcular el porcentaje sobre los registros consultados | (Presentes + Justificados + 0,5 × Tardanzas) ÷ total de registros × 100, redondeado a 2 decimales |
 | RF4.2 | Manejar un estudiante sin registros | Devuelve 0 % con condición "Sin registros", sin error ni división entre cero |
-| RF4.3 | Clasificar la condición por porcentaje | 70 % o más: Regular. Menos de 70 %: No alcanza el mínimo |
+| RF4.3 | Clasificar la condición por porcentaje | 70 % o más: Regular, con el motivo "Cumple la asistencia mínima". Menos de 70 %: No alcanza el mínimo, con el motivo "Porcentaje bajo el mínimo" |
 | RF4.4 | Mostrar el desglose por estado | Se muestran las cantidades de presentes, tardanzas, justificados y ausencias |
 | RF4.5 | Marcar automáticamente el exceso de faltas | Con más de 3 ausencias, la condición es No alcanza el mínimo aunque el porcentaje sea de 70 % o más. Las tardanzas y las justificadas no cuentan como falta. Se muestra el motivo: exceso de faltas o porcentaje bajo el mínimo |
 

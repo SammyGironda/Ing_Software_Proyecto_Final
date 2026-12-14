@@ -4,11 +4,17 @@ Las pruebas CN y CB inyectan los valores de la especificación (ver conftest.py)
 no fallan si se cambia config.py. Esta es la única prueba que avisa cuando config.py se
 aparta de lo documentado: si el cambio es a propósito, hay que actualizar también la
 especificación.
+
+También verifica que un día de clase mal escrito en DIAS_CLASE se detecte con un mensaje
+claro al crear HorarioClase (decisión 3 de CLAUDE.md).
 """
 
 from datetime import time
 
+import pytest
+
 import config
+from sca.horario import HorarioClase
 
 
 def test_config_coincide_con_especificacion():
@@ -34,3 +40,9 @@ def test_config_coincide_con_especificacion():
         "hora_inicio": time(7, 0),
         "hora_fin": time(22, 0),
     }
+
+
+def test_config_dia_de_clase_invalido_lanza_value_error():
+    """Un nombre que no es un día de la semana ("lunez") se rechaza al crear HorarioClase."""
+    with pytest.raises(ValueError, match=r"^Día de clase inválido: 'lunez'\. Use uno de estos: lunes"):
+        HorarioClase(["lunes", "lunez"])

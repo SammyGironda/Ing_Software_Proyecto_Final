@@ -153,7 +153,7 @@ def test_CN14_RF1_2_apellidos_vacios_se_rechazan(servicio_estudiantes):
     assert servicio_estudiantes.listar_estudiantes() == []
 
 
-def test_CN15_RF1_3_codigo_duplicado_se_rechaza(servicio_estudiantes):
+def test_CN15_RF1_3_RNF1_1_codigo_duplicado_se_rechaza(servicio_estudiantes):
     """Un código ya registrado se rechaza con "El código ya está registrado" (RNF1.1)."""
     servicio_estudiantes.registrar_estudiante("1234567", "Ana", "Quispe")
     with pytest.raises(EstudianteDuplicado) as error:
@@ -210,7 +210,7 @@ def test_CN21_RF2_2_presente_a_las_0811_es_tardanza(servicio_asistencia, estudia
     assert guardado.estado is T
 
 
-def test_CN22_RF2_3_registro_duplicado_se_rechaza(servicio_asistencia, estudiante):
+def test_CN22_RF2_3_RNF1_2_registro_duplicado_se_rechaza(servicio_asistencia, estudiante):
     """Un segundo registro del mismo estudiante en la misma fecha se rechaza (RNF1.2)."""
     _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 5), P)
     with pytest.raises(AsistenciaDuplicada):
@@ -226,40 +226,40 @@ def test_CN23_RF2_3_otra_fecha_se_acepta(servicio_asistencia, estudiante):
     assert len(servicio_asistencia.consultar_historial(estudiante.codigo)) == 2
 
 
-def test_CN24_RF2_4_estudiante_no_registrado_se_rechaza(servicio_asistencia):
+def test_CN24_RF2_4_RNF1_3_estudiante_no_registrado_se_rechaza(servicio_asistencia):
     """Un código no registrado se rechaza y no se guarda nada (RNF1.3)."""
     with pytest.raises(EstudianteNoEncontrado):
         _registrar(servicio_asistencia, "9999999")
     assert servicio_asistencia.consultar_historial("9999999") == []
 
 
-def test_CN25_RF2_5_a_las_0759_fuera_de_horario(servicio_asistencia, estudiante):
+def test_CN25_RF2_5_RNF1_6_a_las_0759_fuera_de_horario(servicio_asistencia, estudiante):
     """Límite de inicio - 1 minuto: 07:59 se rechaza (RNF1.6)."""
     with pytest.raises(FueraDeHorario):
         _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(7, 59))
     assert servicio_asistencia.consultar_historial(estudiante.codigo) == []
 
 
-def test_CN26_RF2_5_a_las_0800_se_acepta(servicio_asistencia, estudiante):
+def test_CN26_RF2_5_RNF1_6_a_las_0800_se_acepta(servicio_asistencia, estudiante):
     """Límite de inicio: 08:00 se acepta (RNF1.6)."""
     registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(8, 0))
     assert registro.estado is P
 
 
-def test_CN27_RF2_5_a_las_1000_se_acepta_como_tardanza(servicio_asistencia, estudiante):
+def test_CN27_RF2_2_RF2_5_RNF1_6_a_las_1000_se_acepta_como_tardanza(servicio_asistencia, estudiante):
     """Límite de fin: 10:00 se acepta; un PRESENTE a esa hora es Tardanza (RNF1.6)."""
     registro = _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(10, 0), P)
     assert registro.estado is T
 
 
-def test_CN28_RF2_5_a_las_1001_fuera_de_horario(servicio_asistencia, estudiante):
+def test_CN28_RF2_5_RNF1_6_a_las_1001_fuera_de_horario(servicio_asistencia, estudiante):
     """Límite de fin + 1 minuto: 10:01 se rechaza (RNF1.6)."""
     with pytest.raises(FueraDeHorario):
         _registrar(servicio_asistencia, estudiante.codigo, LUNES, time(10, 1))
     assert servicio_asistencia.consultar_historial(estudiante.codigo) == []
 
 
-def test_CN29_RF2_5_dia_sin_clase_se_rechaza(servicio_asistencia, estudiante):
+def test_CN29_RF2_5_RNF1_6_dia_sin_clase_se_rechaza(servicio_asistencia, estudiante):
     """Clase inválida: el martes no hay clase, aunque la hora esté dentro (RNF1.6)."""
     with pytest.raises(FueraDeHorario):
         _registrar(servicio_asistencia, estudiante.codigo, MARTES, time(9, 0))
@@ -362,10 +362,11 @@ def test_CN39_RF4_2_sin_registros_da_cero_sin_error(calculadora):
 
 
 def test_CN40_RF4_3_setenta_por_ciento_es_regular(calculadora):
-    """Límite: (6 + 0,5 × 2) / 10 = 70,00 % ya es Regular."""
+    """Límite: (6 + 0,5 × 2) / 10 = 70,00 % ya es Regular, con su motivo."""
     resultado = calculadora.calcular_porcentaje(_lista(presentes=6, tardanzas=2, ausentes=2))
     assert resultado.porcentaje == 70.0
     assert resultado.condicion is CondicionAsistencia.REGULAR
+    assert resultado.motivo == "Cumple la asistencia mínima"
 
 
 def test_CN41_RF4_3_sesenta_y_nueve_noventa_y_nueve_no_alcanza(calculadora):
