@@ -1,5 +1,41 @@
 # Informe de revisión — Proyecto final QSA: Sistema de Control de Asistencia (SCA)
 
+> **Documento histórico de la fase 6A. No es el estado actual del proyecto.**
+>
+> Esta revisión se hizo **antes** de las correcciones y **antes de RF2.7**. Se conserva como
+> constancia de lo que encontró el revisor y de lo que se corrigió después, pero sus cifras y
+> varios de sus hallazgos **ya no aplican**. Comprobado el 14/12/2026 (fase 7.2) sobre un clon
+> limpio del repositorio.
+>
+> **Cifras: lo que dice este informe → lo que mide el proyecto hoy**
+>
+> | Este informe (fase 6A) | Hoy, verificado el 14/12/2026 |
+> | --- | --- |
+> | 26 requerimientos | **28** (19 RF + 9 RNF): RF2.7 se agregó en la fase 7.1 |
+> | 87 pruebas, 52 casos CN | **140 ejecuciones / 119 funciones**, 79 casos CN (CN01–CN79) |
+> | 2 pruebas por la interfaz | **11** (`tests/test_interfaz.py`) |
+> | 52 bloques en radon, promedio A (2.17) | **64 bloques, promedio A (2.2969)** |
+> | `registrar_asistencia` en la línea 100 | línea **136** de `sca/servicios.py`; el método no cambió, arriba entraron los imports y la validación del motivo |
+> | Nota estimada 84/100 | es la estimación del revisor sobre el estado de la fase 6A, no sobre esta entrega |
+>
+> V(G) = 6 y V(G) = 8 de los dos módulos ★ y el 100 % de cobertura de ramas de `sca/` siguen
+> siendo los mismos: eso no cambió.
+>
+> **Hallazgos ya corregidos.** H01, H02, H03, H04, H05, H06, H08 y H09 en el commit `62ad926`
+> («Correcciones de la revisión: RF2.6, robustez de la base e interfaz»); H12, H13, H14, H15 y
+> H16 con la documentación y las pruebas de pantalla de `16133b6`; H23 al pasar `CLAUDE.md` y
+> `docs/prompts_por_fase.md` a `.gitignore`, así que ya no viajan en la entrega.
+>
+> **Hallazgos que siguen abiertos a propósito,** como decisiones de diseño o límites
+> documentados en `docs/requerimientos.md`: H07 (una sola conexión SQLite compartida, hoy con
+> `PRAGMA busy_timeout` y espera configurable), H10 (el orden por apellido ignora las tildes, así
+> que la Ñ ordena como N), H11 (el redondeo de Python es al par) y las observaciones H17–H22.
+>
+> **Lo que este informe no cubre:** RF2.7 y CU06 (justificar faltas, la cuarta pestaña de la
+> aplicación), que son posteriores. Nada de lo que se lee más abajo se refiere a eso.
+>
+> Las rutas `/home/claude/...` son del entorno del revisor; no existen en este repositorio.
+
 Revisor: licenciado de Taller de Ingeniería de Software (simulación de la defensa).
 Proyecto revisado (solo lectura): `/home/claude/sammygironda/ing_software_proyecto_final`.
 Entorno de revisión: Python 3.13.18 en Linux, `/home/claude/revision/venv`. Se instalaron **exactamente** las versiones de `requirements.txt` (streamlit 1.68.0, pytest 9.2.0, pytest-cov 7.1.0, radon 6.0.1): todas existen para este Python, no hubo que sustituir ninguna.
